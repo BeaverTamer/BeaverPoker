@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.7.2
+// @version      0.7.3
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_072) return;
-  window.__RAZERS_POKER_ASSISTANT_072 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_073) return;
+  window.__RAZERS_POKER_ASSISTANT_073 = true;
 
-  const VERSION = '0.7.2';
+  const VERSION = '0.7.3';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1687,9 +1687,13 @@
         require a verified pot and call amount. No poker actions are clicked.
       </div>
 
+      <details style="margin-top:10px">
+        <summary style="padding:7px;cursor:pointer;background:#202831;color:#aab4c0;border:1px solid #46515e;border-radius:6px">
+          Access &amp; update settings
+        </summary>
       <div style="margin-top:10px;padding:8px;background:#202831;border-radius:6px">
         <label for="razers-poker-public-key" style="display:block;font-size:10px;color:#aab4c0;margin-bottom:4px">
-          TORN PUBLIC KEY (same key used by Razers Companion)
+          TORN PUBLIC KEY (only needed to download updates)
         </label>
         <div style="display:flex;gap:5px">
           <input id="razers-poker-public-key" type="password" autocomplete="off"
@@ -1713,8 +1717,9 @@
         </button>
       </div>
       <div style="font-size:10px;color:#9eacba;margin-top:5px">
-        The Worker checks the published version first. A Tampermonkey install prompt opens only when a newer version is available.
-      </div>
+        The Public Key only verifies membership when downloading an update. It does not affect poker advice.
+      </div> 
+      </details>
     `;
 
     panel.querySelector('#razers-poker-details')
