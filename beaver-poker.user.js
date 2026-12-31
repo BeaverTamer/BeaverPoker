@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.1
+// @version      0.9.2
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_091) return;
-  window.__RAZERS_POKER_ASSISTANT_091 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_092) return;
+  window.__RAZERS_POKER_ASSISTANT_092 = true;
 
-  const VERSION = '0.9.1';
+  const VERSION = '0.9.2';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1465,8 +1465,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound091) {
-        panel.__razersPokerUpdateClickBound091 = true;
+      if (!panel.__razersPokerUpdateClickBound092) {
+        panel.__razersPokerUpdateClickBound092 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1509,7 +1509,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound091 = true;
+    panel.__razersPokerUpdateClickBound092 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1856,10 +1856,44 @@
         ${escapeHTML(actions.available.join(' · ') || 'Not detected')}
       </div>
 
+      <details id="razers-poker-settings" style="margin-top:10px" ${settingsOpen ? 'open' : ''}>
+        <summary style="padding:7px;cursor:pointer;background:#202831;color:#aab4c0;border:1px solid #46515e;border-radius:6px">
+          Access &amp; update settings
+        </summary>
+      <div style="margin-top:10px;padding:8px;background:#202831;border-radius:6px">
+        <label for="razers-poker-public-key" style="display:block;font-size:10px;color:#aab4c0;margin-bottom:4px">
+          TORN PUBLIC KEY (only needed to download updates)
+        </label>
+        <div style="display:flex;gap:5px">
+          <input id="razers-poker-public-key" type="password" autocomplete="off"
+            value="${escapeHTML(getPublicKey())}" placeholder="Enter Torn Public Key"
+            style="min-width:0;flex:1;padding:7px;background:#111820;color:#fff;border:1px solid #46515e;border-radius:5px">
+          <button id="razers-poker-save-key" style="padding:7px;cursor:pointer">Save</button>
+        </div>
+        <div id="razers-poker-update-status" style="font-size:10px;color:#aab4c0;margin-top:5px">
+          ${escapeHTML(updateStatus)}
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button type="button" id="razers-poker-update"
+          style="flex:1;padding:7px;cursor:pointer;background:#234b35;
+          color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold"
+          aria-live="polite">
+          ${updateCheckInFlight ? 'Checking…' : (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION)>0 ? 'Update v'+escapeHTML(latestWorkerVersion) : 'Check Update')}
+        </button>
+        <button id="razers-poker-copy" style="flex:1;padding:7px;cursor:pointer">
+          Copy diagnostics
+        </button>
+      </div>
+      <div style="font-size:10px;color:#9eacba;margin-top:5px">
+        The Public Key only verifies membership when downloading an update. It does not affect poker advice.
+      </div> 
+      </details>
+
       <button id="razers-poker-details"
         style="width:100%;padding:7px;margin-top:5px;cursor:pointer;
         background:#303d4a;color:#fff;border:1px solid #56616f;border-radius:5px">
-        ${detailsOpen ? 'Hide table details ▲' : 'Show table details ▼'}
+        ${detailsOpen ? 'Hide table details ▼' : 'Show table details ▶'}
       </button>
 
       ${detailsOpen ? `
@@ -1896,40 +1930,6 @@
         </div>
       ` : ''}
 
-
-      <details id="razers-poker-settings" style="margin-top:10px" ${settingsOpen ? 'open' : ''}>
-        <summary style="padding:7px;cursor:pointer;background:#202831;color:#aab4c0;border:1px solid #46515e;border-radius:6px">
-          Access &amp; update settings
-        </summary>
-      <div style="margin-top:10px;padding:8px;background:#202831;border-radius:6px">
-        <label for="razers-poker-public-key" style="display:block;font-size:10px;color:#aab4c0;margin-bottom:4px">
-          TORN PUBLIC KEY (only needed to download updates)
-        </label>
-        <div style="display:flex;gap:5px">
-          <input id="razers-poker-public-key" type="password" autocomplete="off"
-            value="${escapeHTML(getPublicKey())}" placeholder="Enter Torn Public Key"
-            style="min-width:0;flex:1;padding:7px;background:#111820;color:#fff;border:1px solid #46515e;border-radius:5px">
-          <button id="razers-poker-save-key" style="padding:7px;cursor:pointer">Save</button>
-        </div>
-        <div id="razers-poker-update-status" style="font-size:10px;color:#aab4c0;margin-top:5px">
-          ${escapeHTML(updateStatus)}
-        </div>
-      </div>
-      <div style="display:flex;gap:6px;margin-top:8px">
-        <button type="button" id="razers-poker-update"
-          style="flex:1;padding:7px;cursor:pointer;background:#234b35;
-          color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold"
-          aria-live="polite">
-          ${updateCheckInFlight ? 'Checking…' : (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION)>0 ? 'Update v'+escapeHTML(latestWorkerVersion) : 'Check Update')}
-        </button>
-        <button id="razers-poker-copy" style="flex:1;padding:7px;cursor:pointer">
-          Copy diagnostics
-        </button>
-      </div>
-      <div style="font-size:10px;color:#9eacba;margin-top:5px">
-        The Public Key only verifies membership when downloading an update. It does not affect poker advice.
-      </div> 
-      </details>
     `;
 
     panel.querySelector('#razers-poker-details')
