@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.6.8
+// @version      0.6.9
 // @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @downloadURL https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_068) return;
-  window.__RAZERS_POKER_ASSISTANT_068 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_069) return;
+  window.__RAZERS_POKER_ASSISTANT_069 = true;
 
-  const VERSION = '0.6.8';
+  const VERSION = '0.6.9';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1018,28 +1018,35 @@
     if (street === 'Preflop') {
       const cards = (state.self?.cards || []).map(parseCard).filter(Boolean);
       if (cards.length !== 2) {
-        return decide('FOLD','Hole cards are incomplete, so the starting hand cannot be evaluated.','Low',actions);
+        return decide('WAIT','Hole cards have not finished loading, so the starting hand cannot be evaluated safely. Waiting instead of issuing a blind fold.','Low',actions);
       }
       const [a,b] = [...cards].sort((x,y) => y.rank-x.rank);
       const suited = a.suit === b.suit;
       const pair = a.rank === b.rank;
       const premiumPair = pair && a.rank >= 10;
-      const playablePair = pair && a.rank >= 6;
+      const playablePair = pair && a.rank >= 2;
       const premiumAce = a.rank === 14 && b.rank >= 11;
       const strongAce = a.rank === 14 && b.rank >= 10;
       const broadway = a.rank >= 11 && b.rank >= 10;
       const suitedAce = suited && a.rank === 14;
-      const suitedConnector = suited && a.rank-b.rank <= 2 && a.rank >= 8;
+      const suitedConnector = suited && a.rank >= 6 && a.rank-b.rank <= 2;
       const playableSuited = suited && a.rank >= 10 && b.rank >= 8;
+      const speculativeKing = suited && a.rank === 13 && b.rank >= 5;
+      const speculativeGapper = suited && a.rank >= 7 && a.rank-b.rank === 3 && b.rank >= 5;
       const premium = premiumPair || premiumAce;
       const playable = playablePair || strongAce || broadway ||
         suitedAce || suitedConnector || playableSuited;
+      const speculative = speculativeKing || speculativeGapper;
+      const cheapPrice = potOdds !== null
+        ? potOdds <= (opponents >= 4 ? 0.10 : opponents >= 2 ? 0.14 : 0.18)
+        : stackRatio !== null && stackRatio <= 0.04;
 
       if (canCheck) {
-        if (premium || (playable && actions.hasRaise)) {
-          return decide('RAISE','Playable hand with no call to face: take the initiative and build value.','Medium',actions);
+        if (premium || ((playable || speculative) && actions.hasRaise &&
+            (premiumAce || premiumPair || strongAce || broadway))) {
+          return decide('RAISE','Strong starting hand with no call to face: take the initiative and build value.','Medium',actions);
         }
-        return decide('CHECK','See the flop for free; there is no reason to inflate the pot with a weak holding.','Medium',actions);
+        return decide('CHECK','See the flop for free; preserve the pot with a hand that does not need to build it yet.','Medium',actions);
       }
       if (premium) {
         return decide('RAISE','Premium starting hand. Raise for value rather than just calling.','High',actions);
@@ -1048,12 +1055,15 @@
         if (stackRatio !== null && stackRatio > 0.45 && !playablePair && !premiumAce) {
           return decide('FOLD','This speculative hand is too expensive relative to the remaining stack.','Medium',actions);
         }
-        return decide('CALL','Playable starting hand. Continue at a sensible price; a 20% stack commitment alone is not a reason to fold.','Medium',actions);
+        return decide('CALL','Playable starting hand. Continue at a sensible price; stack commitment alone is not a reason to fold.','Medium',actions);
+      }
+      if (speculative && cheapPrice) {
+        return decide('CALL','Suited king or suited one-gapper with a cheap price: continue for its flush and straight potential, but do not pay a large raise to chase it.','Low',actions);
       }
       if (stackRatio !== null && stackRatio <= 0.04) {
-        return decide('CALL','The call is small relative to the stack, so the price can justify seeing a flop.','Low',actions);
+        return decide('CALL','The call is very small relative to the remaining stack, so the price can justify seeing a flop.','Low',actions);
       }
-      return decide('FOLD','This starting hand is outside the profitable continue range at this price.','Medium',actions);
+      return decide('FOLD','This starting hand is outside the profitable continue range at the current price.','Medium',actions);
     }
 
     if (!hand) {
