@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Razer Poker Assistant
 // @namespace    RazersPoker
-// @version      0.5.7
+// @version      0.5.8
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        none
@@ -12,10 +12,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_057) return;
-  window.__RAZERS_POKER_ASSISTANT_057 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_058) return;
+  window.__RAZERS_POKER_ASSISTANT_058 = true;
 
-  const VERSION = '0.5.7';
+  const VERSION = '0.5.8';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -959,235 +959,185 @@
     const stack = getStack(state);
     const stackRatio = stack && facingBet ? call/stack : null;
     const cat = hand?.category ?? -1;
+    const opponents = getActiveOpponents(state).length;
 
-    // If pot and call are verified, use simulated equity versus the
-    // actual number of active opponents as the primary call/fold test.
-    // Preflop starting-hand logic takes priority over noisy multiway
-    // Monte Carlo estimates; post-flop equity decisions remain unchanged.
-    if (street !== 'Preflop' && facingBet && potOdds !== null && equity) {
-      const result = equityDecision(equity,potOdds,actions,state);
-      if (result) return result;
-    }
-
+    // PRE-FLOP: use hand quality and price, not a blanket stack-commitment rule.
     if (street === 'Preflop') {
-      const cards = (state.self?.cards || [])
-        .map(parseCard).filter(Boolean);
-
+      const cards = (state.self?.cards || []).map(parseCard).filter(Boolean);
       if (cards.length !== 2) {
-        return decide('FOLD','Hole cards are incomplete.','Low',actions);
+        return decide('FOLD','Hole cards are incomplete, so the starting hand cannot be evaluated.','Low',actions);
       }
-
       const [a,b] = [...cards].sort((x,y) => y.rank-x.rank);
       const suited = a.suit === b.suit;
       const pair = a.rank === b.rank;
       const premiumPair = pair && a.rank >= 10;
-      const mediumPair = pair && a.rank >= 7;
-      const strongAce = a.rank === 14 && b.rank >= 11;
-      const strongBroadway = a.rank >= 13 && b.rank >= 10;
-      const playableSuited = suited && a.rank >= 11 && b.rank >= 9;
+      const playablePair = pair && a.rank >= 6;
+      const premiumAce = a.rank === 14 && b.rank >= 11;
+      const strongAce = a.rank === 14 && b.rank >= 10;
+      const broadway = a.rank >= 11 && b.rank >= 10;
+      const suitedAce = suited && a.rank === 14;
+      const suitedConnector = suited && a.rank-b.rank <= 2 && a.rank >= 8;
+      const playableSuited = suited && a.rank >= 10 && b.rank >= 8;
+      const premium = premiumPair || premiumAce;
+      const playable = playablePair || strongAce || broadway ||
+        suitedAce || suitedConnector || playableSuited;
 
       if (canCheck) {
-        if (premiumPair || mediumPair || strongAce || strongBroadway) {
-          return decide('RAISE','Strong starting hand. Raise for value if available.','Medium',actions);
+        if (premium || (playable && actions.hasRaise)) {
+          return decide('RAISE','Playable hand with no call to face: take the initiative and build value.','Medium',actions);
         }
-        return decide('CHECK','You can see the flop without paying.','Medium',actions);
+        return decide('CHECK','See the flop for free; there is no reason to inflate the pot with a weak holding.','Medium',actions);
       }
-
-      if (premiumPair) {
-        return decide('RAISE','Premium pocket pair. Raise for value.','High',actions);
+      if (premium) {
+        return decide('RAISE','Premium starting hand. Raise for value rather than just calling.','High',actions);
       }
-
-      if (mediumPair || strongAce || strongBroadway || playableSuited) {
-        if (stackRatio !== null && stackRatio > 0.20) {
-          return decide('FOLD','The call costs a large part of your remaining stack.','Medium',actions);
+      if (playable) {
+        if (stackRatio !== null && stackRatio > 0.45 && !playablePair && !premiumAce) {
+          return decide('FOLD','This speculative hand is too expensive relative to the remaining stack.','Medium',actions);
         }
-        return decide('CALL','Playable starting hand at this price.','Medium',actions);
+        return decide('CALL','Playable starting hand. Continue at a sensible price; a 20% stack commitment alone is not a reason to fold.','Medium',actions);
       }
-
-      if (stackRatio !== null && stackRatio <= 0.03) {
-        return decide('CALL','The call is very small compared with your remaining stack.','Low',actions);
+      if (stackRatio !== null && stackRatio <= 0.04) {
+        return decide('CALL','The call is small relative to the stack, so the price can justify seeing a flop.','Low',actions);
       }
-
-      return decide('FOLD','Weak starting hand. Save your chips for a better spot.','Medium',actions);
+      return decide('FOLD','This starting hand is outside the profitable continue range at this price.','Medium',actions);
     }
 
     if (!hand) {
-      return decide(canCheck ? 'CHECK' : 'FOLD',
-        'Not enough valid cards to evaluate this hand.','Low',actions);
+      if (canCheck) return decide('CHECK','No complete made hand yet; take the free card.','Low',actions);
+      if (draw.outs >= 8 && potOdds !== null &&
+          potOdds <= (draw.outs >= 12 ? 0.24 : 0.17)) {
+        return decide('CALL','The draw has enough improvement potential for the verified price.','Low',actions);
+      }
+      return decide('FOLD','No made hand and no sufficiently priced draw.','Low',actions);
     }
 
+    // MONSTERS: keep betting and raising for value.
     if (cat >= 7) {
       return decide(actions.hasRaise ? 'RAISE' : 'CALL',
-        describeHand(hand,state.self.cards,state.community.cards)+'. Extremely strong hand; build the pot.',
-        'High',actions);
+        describeHand(hand,state.self.cards,state.community.cards)+'. Very strong hand: build the pot and charge weaker hands.','High',actions);
     }
-
     if (cat >= 5) {
-      if (canCheck && actions.hasRaise) {
-        return decide('RAISE','Strong made hand; bet for value.','High',actions);
-      }
-      return decide('CALL','Strong made hand; continue.','High',actions);
+      return decide(actions.hasRaise ? 'RAISE' : 'CALL',
+        'Flush or full-house strength: play for value instead of passively checking.','High',actions);
     }
-
     if (cat === 4 || cat === 3) {
-      if (!facingBet) {
-        return decide(canCheck ? 'CHECK' : 'CALL',
-          'Strong hand; take the available free action or continue.',
-          'Medium',actions);
+      if (!facingBet && actions.hasRaise) {
+        return decide('RAISE','Straight or three of a kind: make a value bet while weaker hands can still pay.','High',actions);
       }
-
-      if (stackRatio !== null && stackRatio > 0.35) {
-        return decide('FOLD','The bet is very large relative to your stack.','Medium',actions);
+      if (facingBet && actions.hasRaise && (potOdds === null || potOdds <= 0.28)) {
+        return decide('RAISE','Strong made hand: raise for value unless the price is already extreme.','Medium',actions);
       }
-
-      return decide('CALL','Strong enough to continue at this price.','Medium',actions);
+      if (facingBet && potOdds !== null && potOdds > 0.45) {
+        return decide('FOLD','Even a strong hand needs caution when the verified call price is exceptionally high.','Medium',actions);
+      }
+      return decide(facingBet ? 'CALL' : 'CHECK',
+        'Strong made hand. Continue; do not fold solely because the call is a large fraction of your stack.','Medium',actions);
     }
-
     if (cat === 2) {
-      if (!facingBet) {
-        return decide('CHECK','Two pair is strong, but watch for possible stronger hands.','Medium',actions);
+      if (!facingBet && actions.hasRaise) {
+        return decide('RAISE','Two pair is usually strong enough to bet for value.','High',actions);
       }
-
-      if (stackRatio !== null && stackRatio > 0.30) {
-        return decide('FOLD','Large bet relative to your stack; two pair may be beaten.','Medium',actions);
+      if (facingBet && potOdds !== null && potOdds > 0.40) {
+        return decide('FOLD','Two pair facing an unusually expensive verified price; stronger hands are plausible.','Medium',actions);
       }
-
-      return decide('CALL','Two pair is generally strong enough to continue here.','Medium',actions);
+      return decide(facingBet ? 'CALL' : 'CHECK',
+        'Two pair is a strong made hand. Continue at normal prices instead of auto-folding based on stack size.','Medium',actions);
     }
-
     if (cat === 1 && sharedPair) {
       if (!facingBet) {
-        return decide('CHECK',
-          'Your pair is entirely on the board. Everyone shares it; your private cards act as kickers.',
-          'Medium',actions);
+        return decide('CHECK','The pair is on the board; your private cards only improve the kickers.','Medium',actions);
       }
-
-      if (potOdds !== null) {
-        return decide('FOLD',
-          'Shared board pair. The equity estimate was unavailable, so this conservative fallback avoids assuming your kickers are best.',
-          'Low',actions);
+      if (equity && potOdds !== null && equity.equity >= potOdds + 0.04) {
+        return decide('CALL','Your simulated share of the pot clears the verified price with a small margin.','Low',actions);
       }
-
-      if (stackRatio !== null && stackRatio <= 0.01) {
-        return decide('CALL',
-          'Shared board pair, but the call is tiny compared with your stack.',
-          'Low',actions);
+      if (potOdds !== null && potOdds <= 0.10) {
+        return decide('CALL','Shared board pair, but the call is small enough to continue for kicker value.','Low',actions);
       }
-
-      return decide('FOLD',
-        'Shared board pair with no private pair. Your kickers may be behind.',
-        'Low',actions);
+      return decide('FOLD','Shared board pair and no reliable kicker edge is established at this price.','Low',actions);
     }
-
     if (cat === 1) {
       const pairRank = hand.score[1];
       const boardRanks = (state.community?.cards || [])
         .map(parseCard).filter(Boolean).map(c => c.rank);
-
-      const highestBoard = boardRanks.length
-        ? Math.max(...boardRanks) : 0;
-
+      const highestBoard = boardRanks.length ? Math.max(...boardRanks) : 0;
       const isTopPair = pairRank === highestBoard;
       const isOverpair = pairRank > highestBoard;
       const kicker = hand.score[2] || 0;
       const strongKicker = kicker >= 11;
 
-      if (isOverpair) {
-        if (!facingBet) {
-          return decide('CHECK','Overpair; control the pot or bet for value.','Medium',actions);
+      if (isOverpair || (isTopPair && strongKicker)) {
+        if (!facingBet && actions.hasRaise) {
+          return decide('RAISE',isOverpair
+            ? 'Overpair: bet for value and deny free cards.'
+            : 'Top pair with a strong kicker: value bet instead of checking back.','High',actions);
         }
-
-        if (stackRatio !== null && stackRatio > 0.25) {
-          return decide('FOLD','The bet is expensive relative to your stack.','Medium',actions);
+        if (facingBet && potOdds !== null && potOdds > 0.38) {
+          return decide('FOLD','One pair facing a very expensive verified price; this is where disciplined folds matter.','Medium',actions);
         }
-
-        return decide('CALL','Overpair is worth continuing with at this price.','Medium',actions);
+        return decide(facingBet ? 'CALL' : 'CHECK',
+          'Overpair or top pair with a strong kicker. Continue at ordinary prices; stack percentage alone is not a fold signal.','Medium',actions);
       }
-
-      if (isTopPair && strongKicker) {
-        if (!facingBet) {
-          return decide('CHECK','Top pair with a strong kicker.','Medium',actions);
-        }
-
-        if (stackRatio !== null && stackRatio > 0.20) {
-          return decide('FOLD','Large price for one pair; avoid committing too much.','Medium',actions);
-        }
-
-        return decide('CALL','Top pair with a strong kicker is worth continuing.','Medium',actions);
-      }
-
       if (isTopPair) {
-        if (!facingBet) {
-          return decide('CHECK','Top pair. Keep the pot manageable.','Medium',actions);
+        if (!facingBet && actions.hasRaise) {
+          return decide('RAISE','Top pair: make a measured value bet while weaker pairs and draws can call.','Medium',actions);
         }
-
-        if (stackRatio !== null && stackRatio > 0.12) {
-          return decide('FOLD','Top pair with a weaker kicker facing an expensive bet.','Medium',actions);
+        if (facingBet && potOdds !== null && potOdds <= 0.24) {
+          return decide('CALL','Top pair can profitably continue against a reasonable verified price, even with a weaker kicker.','Medium',actions);
         }
-
-        return decide('CALL','Top pair can continue against a modest bet.','Medium',actions);
+        if (facingBet && potOdds === null && stackRatio !== null && stackRatio <= 0.25) {
+          return decide('CALL','Top pair is worth continuing with when the pot price cannot be verified and the call is moderate.','Low',actions);
+        }
+        return decide(facingBet ? 'FOLD' : 'CHECK',
+          'Top pair with a weaker kicker: continue selectively, but avoid paying an excessive price.','Medium',actions);
       }
-
-      if (draw.outs >= 8) {
-        if (!facingBet) {
-          return decide('CHECK','A pair plus a strong draw gives you ways to improve.','Medium',actions);
-        }
-
-        if (potOdds !== null && potOdds <= 0.20) {
-          return decide('CALL','Pair plus draw with a potentially reasonable verified pot price.','Low',actions);
-        }
-
-        return decide('FOLD','Pair plus a draw, but the verified price does not justify continuing.','Low',actions);
-      }
-
       if (!facingBet) {
-        return decide('CHECK','Lower pair. Take the free card and avoid inflating the pot.','Medium',actions);
+        return decide('CHECK','Keep the pot controlled with a lower pair; take the free showdown card.','Medium',actions);
       }
-
-      if (potOdds !== null && potOdds <= 0.05) {
-        return decide('CALL','Small call relative to the verified pot.','Low',actions);
+      if (potOdds !== null && potOdds <= 0.14) {
+        return decide('CALL','A lower pair has enough showdown value to continue at this small verified price.','Low',actions);
       }
-
-      return decide('FOLD','Lower pair facing a bet. Preserve your stack.','Medium',actions);
+      if (draw.outs >= 8 && potOdds !== null && potOdds <= 0.22) {
+        return decide('CALL','Pair plus draw: continue when the verified price gives the combined hand enough value.','Low',actions);
+      }
+      return decide('FOLD','Lower pair without a strong draw facing more than a small price.','Medium',actions);
     }
 
+    // DRAW-ONLY HANDS: call according to the immediate price; semi-bluff selectively.
     if (draw.outs >= 12) {
-      if (!facingBet && actions.hasRaise) {
-        return decide('RAISE','Very strong draw. A semi-bluff may win now or improve your hand.','Medium',actions);
+      if (!facingBet && actions.hasRaise && opponents <= 2) {
+        return decide('RAISE','Strong combo draw in a short-handed pot: a semi-bluff can win immediately or improve.','Medium',actions);
       }
-
       if (!facingBet) {
-        return decide('CHECK','Strong draw; take the free card.','Medium',actions);
+        return decide('CHECK','Strong draw; take the free card in a multiway pot rather than bluffing into several players.','Medium',actions);
       }
-
-      if (potOdds !== null && potOdds <= 0.25) {
-        return decide('CALL','Strong draw with a potentially reasonable verified pot price.','Low',actions);
+      if (potOdds !== null && potOdds <= 0.24) {
+        return decide('CALL','Strong draw has enough immediate improvement potential for this verified price.','Medium',actions);
       }
-
-      return decide('FOLD','Strong draw, but the verified pot price is too expensive.','Low',actions);
+      return decide('FOLD','Strong draw, but the current call price is too high.','Medium',actions);
     }
-
     if (draw.outs >= 8) {
+      if (!facingBet && actions.hasRaise && opponents <= 1) {
+        return decide('RAISE','Good draw heads-up: mix in a semi-bluff rather than always playing passively.','Low',actions);
+      }
       if (!facingBet) {
-        return decide('CHECK','Good draw. Take the free card.','Medium',actions);
+        return decide('CHECK','Take the free card with a good draw.','Medium',actions);
       }
-
-      if (potOdds !== null && potOdds <= 0.18) {
-        return decide('CALL','Draw with a potentially reasonable verified pot price.','Low',actions);
+      if (potOdds !== null && potOdds <= 0.17) {
+        return decide('CALL','The verified price is reasonable for this draw.','Low',actions);
       }
-
-      return decide('FOLD','Drawing hand facing a costly bet.','Low',actions);
+      return decide('FOLD','The draw does not have enough immediate equity for this call price.','Low',actions);
     }
-
     if (!facingBet) {
-      return decide('CHECK','No strong made hand. Take the free card.','Low',actions);
+      return decide('CHECK','No made hand or strong draw: avoid a low-equity bluff and take the free card.','Low',actions);
     }
-
-    if (potOdds !== null && potOdds <= 0.03) {
-      return decide('CALL','Very small call relative to the verified pot.','Low',actions);
+    // Random-card Monte Carlo is a guide, not a command: only use it as a
+    // narrow tiebreaker for weak hands heads-up, never to overrule made hands.
+    if (equity && opponents === 1 && potOdds !== null &&
+        equity.equity >= potOdds + 0.08) {
+      return decide('CALL','Heads-up simulation shows a meaningful equity cushion over the verified price.','Low',actions);
     }
-
-    return decide('FOLD','No strong made hand or draw to justify calling.','Medium',actions);
+    return decide('FOLD','No made hand, no meaningful draw, and no clear price advantage.','Medium',actions);
   }
 
   // --------------------------------------------------
