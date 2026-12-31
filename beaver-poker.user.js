@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.7.9
+// @version      0.8.0
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_079) return;
-  window.__RAZERS_POKER_ASSISTANT_079 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_080) return;
+  window.__RAZERS_POKER_ASSISTANT_080 = true;
 
-  const VERSION = '0.7.9';
+  const VERSION = '0.8.0';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -137,30 +137,81 @@
     }
   }
 
-  function openWorkerScriptInstaller() {
+  function workerScriptInstallerUrl() {
     const key = getPublicKey();
-    if (!/^[A-Za-z0-9]{16,32}$/.test(key)) {
+    if (!/^[A-Za-z0-9]{16,32}$/.test(key)) return '';
+    return WORKER_BASE_URL + '/poker/script.user.js?key=' +
+      encodeURIComponent(key) + '&t=' + Date.now();
+  }
+
+  function openWorkerScriptInstaller(targetWindow) {
+    const url = workerScriptInstallerUrl();
+    if (!url) {
       updateStatus = 'Save a valid Torn Public Key first.';
+      try { targetWindow?.close(); } catch (_) {}
       lastSignature = '';
       render();
-      return;
+      return false;
     }
-    const url = WORKER_BASE_URL + '/poker/script.user.js?key=' +
-      encodeURIComponent(key) + '&t=' + Date.now();
-    window.open(url,'_blank','noopener');
+    try {
+      if (targetWindow && !targetWindow.closed) {
+        targetWindow.location.replace(url);
+      } else {
+        window.open(url,'_blank','noopener');
+      }
+      updateStatus = 'Opening the verified Worker installer for v' +
+        latestWorkerVersion + '…';
+      lastSignature = '';
+      render();
+      return true;
+    } catch (error) {
+      updateStatus = 'Could not open the installer: ' +
+        String(error?.message || error) + '. Allow pop-ups and try again.';
+      try { targetWindow?.close(); } catch (_) {}
+      lastSignature = '';
+      render();
+      return false;
+    }
   }
 
   async function handleUpdateButtonClick() {
-    // Open the installer only from a direct click. Browsers can block
-    // window.open() when it happens after an awaited network request.
-    if (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION) > 0) {
+    // Reserve a tab synchronously during the click so the browser does not
+    // block navigation after the asynchronous Worker version check.
+    let installerTab = null;
+    if (!(latestWorkerVersion &&
+          compareVersions(latestWorkerVersion,VERSION) > 0)) {
+      try {
+        installerTab = window.open('about:blank','_blank');
+        if (installerTab) installerTab.opener = null;
+      } catch (_) {}
+    }
+
+    if (latestWorkerVersion &&
+        compareVersions(latestWorkerVersion,VERSION) > 0) {
       openWorkerScriptInstaller();
       return;
     }
 
-    // First click checks the Worker and updates the button/status. If a newer
-    // version exists, the user clicks the newly-labelled Update button again.
-    await checkWorkerScriptUpdate(true);
+    const version = await checkWorkerScriptUpdate(true);
+    if (!version) {
+      try { installerTab?.close(); } catch (_) {}
+      return;
+    }
+    if (compareVersions(version,VERSION) > 0) {
+      if (!installerTab) {
+        updateStatus = 'Update v' + version +
+          ' is available, but the browser blocked the installer tab. Allow pop-ups and click Update v' + version + ' again.';
+        lastSignature = '';
+        render();
+        return;
+      }
+      openWorkerScriptInstaller(installerTab);
+      return;
+    }
+    try { installerTab?.close(); } catch (_) {}
+    updateStatus = 'Poker is already up to date (v' + VERSION + ').';
+    lastSignature = '';
+    render();
   }
 
   // --------------------------------------------------
