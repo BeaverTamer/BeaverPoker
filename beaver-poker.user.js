@@ -2,28 +2,32 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.7.1
-// @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
-// @downloadURL https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
+// @version      0.7.2
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @connect      tornproxy.thebeavertamer.workers.dev
 // @run-at       document-idle
 // ==/UserScript==
 
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_071) return;
-  window.__RAZERS_POKER_ASSISTANT_071 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_072) return;
+  window.__RAZERS_POKER_ASSISTANT_072 = true;
 
-  const VERSION = '0.7.1';
+  const VERSION = '0.7.2';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
   const PANEL_ID = 'razers-poker-assistant';
   const EQUITY_SIMULATIONS = 500;
-  const SCRIPT_INSTALL_URL = 'https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js';
+  const WORKER_BASE_URL = 'https://tornproxy.thebeavertamer.workers.dev';
+  const KEY_PUBLIC = 'razers_poker_public_key';
+  let latestWorkerVersion = '';
+  let updateCheckInFlight = false;
+  let updateStatus = 'Not checked';
 
   const RANKS = {
     '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,
@@ -77,6 +81,81 @@
       '&':'&amp;', '<':'&lt;', '>':'&gt;',
       '"':'&quot;', "'":'&#39;'
     })[c]);
+  }
+
+  function getPublicKey() {
+    return String(GM_getValue(KEY_PUBLIC, '') || '').trim();
+  }
+
+  function savePublicKey(value) {
+    const key = String(value || '').trim();
+    if (key && !/^[A-Za-z0-9]{16,32}$/.test(key)) {
+      throw new Error('The Torn Public Key must be 16–32 letters or numbers.');
+    }
+    GM_setValue(KEY_PUBLIC, key);
+    return key;
+  }
+
+  function compareVersions(a,b) {
+    const left = String(a || '').split('.').map(v => Number.parseInt(v,10) || 0);
+    const right = String(b || '').split('.').map(v => Number.parseInt(v,10) || 0);
+    for (let i=0;i<Math.max(left.length,right.length);i++) {
+      const diff = (left[i] || 0) - (right[i] || 0);
+      if (diff) return diff;
+    }
+    return 0;
+  }
+
+  async function checkWorkerScriptUpdate(showFeedback = true) {
+    if (updateCheckInFlight) return latestWorkerVersion;
+    updateCheckInFlight = true;
+    updateStatus = 'Checking Worker…';
+    lastSignature = '';
+    render();
+    try {
+      const response = await fetch(WORKER_BASE_URL + '/poker/version', {
+        method:'GET', cache:'no-store', headers:{'Accept':'application/json'}
+      });
+      if (!response.ok) throw new Error('Worker version check returned HTTP ' + response.status);
+      const meta = await response.json();
+      const version = String(meta?.version || '').trim();
+      if (!/^\d+(?:\.\d+){1,3}$/.test(version)) throw new Error('Worker returned an invalid Poker version.');
+      latestWorkerVersion = version;
+      updateStatus = compareVersions(version,VERSION) > 0
+        ? 'Update v' + version + ' available.'
+        : 'Up to date (v' + VERSION + ').';
+      return version;
+    } catch (error) {
+      updateStatus = 'Update check failed: ' + String(error?.message || error);
+      if (!showFeedback) console.warn('[Beaver Poker] ' + updateStatus);
+      return '';
+    } finally {
+      updateCheckInFlight = false;
+      lastSignature = '';
+      render();
+    }
+  }
+
+  function openWorkerScriptInstaller() {
+    const key = getPublicKey();
+    if (!/^[A-Za-z0-9]{16,32}$/.test(key)) {
+      updateStatus = 'Save a valid Torn Public Key first.';
+      lastSignature = '';
+      render();
+      return;
+    }
+    const url = WORKER_BASE_URL + '/poker/script.user.js?key=' +
+      encodeURIComponent(key) + '&t=' + Date.now();
+    window.open(url,'_blank','noopener');
+  }
+
+  async function handleUpdateButtonClick() {
+    if (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION) > 0) {
+      openWorkerScriptInstaller();
+      return;
+    }
+    const version = await checkWorkerScriptUpdate(true);
+    if (version && compareVersions(version,VERSION) > 0) openWorkerScriptInstaller();
   }
 
   // --------------------------------------------------
@@ -1608,19 +1687,33 @@
         require a verified pot and call amount. No poker actions are clicked.
       </div>
 
+      <div style="margin-top:10px;padding:8px;background:#202831;border-radius:6px">
+        <label for="razers-poker-public-key" style="display:block;font-size:10px;color:#aab4c0;margin-bottom:4px">
+          TORN PUBLIC KEY (same key used by Razers Companion)
+        </label>
+        <div style="display:flex;gap:5px">
+          <input id="razers-poker-public-key" type="password" autocomplete="off"
+            value="${escapeHTML(getPublicKey())}" placeholder="Enter Torn Public Key"
+            style="min-width:0;flex:1;padding:7px;background:#111820;color:#fff;border:1px solid #46515e;border-radius:5px">
+          <button id="razers-poker-save-key" style="padding:7px;cursor:pointer">Save</button>
+        </div>
+        <div id="razers-poker-update-status" style="font-size:10px;color:#aab4c0;margin-top:5px">
+          ${escapeHTML(updateStatus)}
+        </div>
+      </div>
       <div style="display:flex;gap:6px;margin-top:8px">
         <button id="razers-poker-update"
           style="flex:1;padding:7px;cursor:pointer;background:#234b35;
-          color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold">
-          Install / Update
+          color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold"
+          ${updateCheckInFlight ? 'disabled' : ''}>
+          ${updateCheckInFlight ? 'Checking…' : (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION)>0 ? 'Update v'+escapeHTML(latestWorkerVersion) : 'Check Update')}
         </button>
-        <button id="razers-poker-copy"
-          style="flex:1;padding:7px;cursor:pointer">
+        <button id="razers-poker-copy" style="flex:1;padding:7px;cursor:pointer">
           Copy diagnostics
         </button>
       </div>
       <div style="font-size:10px;color:#9eacba;margin-top:5px">
-        Opens the current GitHub script in Tampermonkey. Confirm the update in the Tampermonkey prompt.
+        The Worker checks the published version first. A Tampermonkey install prompt opens only when a newer version is available.
       </div>
     `;
 
@@ -1631,11 +1724,21 @@
         render();
       });
 
-    panel.querySelector('#razers-poker-update')
+    panel.querySelector('#razers-poker-save-key')
       ?.addEventListener('click',() => {
-        const installUrl = SCRIPT_INSTALL_URL;
-        window.open(installUrl,'_blank');
+        const input = panel.querySelector('#razers-poker-public-key');
+        try {
+          savePublicKey(input?.value || '');
+          updateStatus = getPublicKey() ? 'Public Key saved on this device.' : 'Public Key cleared.';
+        } catch (error) {
+          updateStatus = String(error?.message || error);
+        }
+        lastSignature = '';
+        render();
       });
+
+    panel.querySelector('#razers-poker-update')
+      ?.addEventListener('click',handleUpdateButtonClick);
 
     panel.querySelector('#razers-poker-copy')
       ?.addEventListener('click',() => {
@@ -1692,6 +1795,7 @@
     setInterval(render,350);
 
     console.log('[Beaver Poker] v'+VERSION+' initialized');
+    checkWorkerScriptUpdate(false);
   }
 
   if (document.body) {
