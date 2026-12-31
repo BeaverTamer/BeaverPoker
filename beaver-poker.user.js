@@ -2,8 +2,8 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.6.3
-// @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js?v=0.6.3
+// @version      0.6.4
+// @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js?v=0.6.4
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        none
@@ -13,10 +13,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_063) return;
-  window.__RAZERS_POKER_ASSISTANT_063 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_064) return;
+  window.__RAZERS_POKER_ASSISTANT_064 = true;
 
-  const VERSION = '0.6.3';
+  const VERSION = '0.6.4';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -712,7 +712,6 @@
       .map(parseCard).filter(Boolean);
 
     const opponents = getActiveOpponents(state).length;
-    const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
 
     if (hole.length !== 2 || board.length > 5 ||
         opponents < 1 || opponents > 9) {
@@ -974,6 +973,7 @@
     const stackRatio = stack && facingBet ? call/stack : null;
     const cat = hand?.category ?? -1;
     const opponents = getActiveOpponents(state).length;
+    const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
 
     // PRE-FLOP: use hand quality and price, not a blanket stack-commitment rule.
     if (street === 'Preflop') {
