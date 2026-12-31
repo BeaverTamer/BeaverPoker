@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.7.8
+// @version      0.7.9
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_078) return;
-  window.__RAZERS_POKER_ASSISTANT_078 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_079) return;
+  window.__RAZERS_POKER_ASSISTANT_079 = true;
 
-  const VERSION = '0.7.8';
+  const VERSION = '0.7.9';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -783,8 +783,8 @@
 
   function inferOpponentAction(player,state) {
     const name=String(player?.name||'').trim(),history=String(state?.history||'');let action='';
-    if(name){const lines=history.split(/\\n/).filter(line=>line.toLowerCase().includes(name.toLowerCase()));
-      for(let i=lines.length-1;i>=0;i--){const m=lines[i].toLowerCase().match(/\\b(raises?|raised|bets?|bet|calls?|called|checks?|checked|folds?|folded)\\b/);
+    if(name){const lines=history.split(/\n/).filter(line=>line.toLowerCase().includes(name.toLowerCase()));
+      for(let i=lines.length-1;i>=0;i--){const m=lines[i].toLowerCase().match(/\b(raises?|raised|bets?|bet|calls?|called|checks?|checked|folds?|folded)\b/);
         if(m){const w=m[1];action=/raise/.test(w)?'raise':/bet/.test(w)?'bet':/call/.test(w)?'call':/check/.test(w)?'check':'fold';break;}}
     }
     if(!action){const f=String(player?.roleOrAction||'').toLowerCase();action=/rais/.test(f)?'raise':/bet/.test(f)?'bet':/call/.test(f)?'call':/check/.test(f)?'check':'unknown';}
@@ -1101,6 +1101,7 @@
     const cat = hand?.category ?? -1;
     const opponents = getActiveOpponents(state).length;
     const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
+    const boardTexture = analyzeBoardTexture(state.community?.cards || []);
 
     // Do not turn an incomplete control read into an automatic fold.
     // A zero call with no detected check/raise control is an unknown action
@@ -1236,7 +1237,10 @@
             ? 'Overpair: bet for value and deny free cards.'
             : 'Top pair with a strong kicker: value bet instead of checking back.','High',actions);
         }
-        if (facingBet && actions.hasRaise && potOdds !== null && potOdds <= 0.12) {
+        const valueRaiseThreshold = opponents <= 1 ? 0.68 : opponents <= 3 ? 0.76 : 0.82;
+        const raisePriceLimit = boardTexture.wetness >= 3 ? 0.24 : 0.18;
+        if (facingBet && actions.hasRaise && potOdds !== null && potOdds <= raisePriceLimit &&
+            (!equity || equity.equity >= valueRaiseThreshold)) {
           return decide('RAISE','Overpair or top pair with a strong kicker facing a small bet: raise for value and deny draws a cheap card.','Medium',actions);
         }
         if (facingBet && potOdds !== null && potOdds > 0.38) {
@@ -1249,7 +1253,8 @@
         if (!facingBet && actions.hasRaise) {
           return decide('RAISE','Top pair: make a measured value bet while weaker pairs and draws can call.','Medium',actions);
         }
-        if (facingBet && potOdds !== null && potOdds <= 0.24) {
+        if (facingBet && potOdds !== null &&
+            (potOdds <= 0.24 || (equity && equity.equity >= potOdds + 0.08))) {
           return decide('CALL','Top pair can profitably continue against a reasonable verified price, even with a weaker kicker.','Medium',actions);
         }
         if (facingBet && potOdds !== null && potOdds <= 0.29) {
@@ -1264,7 +1269,7 @@
       if (!facingBet) {
         return decide('CHECK','Keep the pot controlled with a lower pair; take the free showdown card.','Medium',actions);
       }
-      if (potOdds !== null && potOdds <= 0.14) {
+      if (potOdds !== null && (potOdds <= 0.14 || (equity && opponents === 1 && equity.equity >= potOdds + 0.12))) {
         return decide('CALL','A lower pair has enough showdown value to continue at this small verified price.','Low',actions);
       }
       if (potOdds !== null && potOdds <= 0.18) {
