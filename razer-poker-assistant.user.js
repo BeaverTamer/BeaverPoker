@@ -2,7 +2,9 @@
 // ==UserScript==
 // @name         Razer Poker Assistant
 // @namespace    RazersPoker
-// @version      0.5.3
+// @version      0.5.4
+// @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/razer-poker-assistant.user.js
+// @downloadURL  https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/razer-poker-assistant.user.js
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        none
@@ -12,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_053) return;
+  if (window.__RAZERS_POKER_ASSISTANT_054) return;
   window.__RAZERS_POKER_ASSISTANT_053 = true;
 
-  const VERSION = '0.5.3';
+  const VERSION = '0.5.4';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -962,7 +964,9 @@
 
     // If pot and call are verified, use simulated equity versus the
     // actual number of active opponents as the primary call/fold test.
-    if (facingBet && potOdds !== null && equity) {
+    // Preflop starting-hand logic takes priority over noisy multiway
+    // Monte Carlo estimates; post-flop equity decisions remain unchanged.
+    if (street !== 'Preflop' && facingBet && potOdds !== null && equity) {
       const result = equityDecision(equity,potOdds,actions,state);
       if (result) return result;
     }
@@ -1363,6 +1367,12 @@
       ? (equity.equity*100).toFixed(1)+'%'
       : 'Unavailable';
 
+    const parsedHole = hole.map(parseCard).filter(Boolean);
+    const bestHandDisplay = !hand && street === 'Preflop' &&
+      parsedHole.length === 2 && parsedHole[0].rank === parsedHole[1].rank
+        ? 'Pocket Pair — '+NAMES[parsedHole[0].rank]+'s'
+        : describeHand(hand,hole,board);
+
     const turnDisplay = state.turn.status === 'WAIT'
       ? 'Waiting: '+state.turn.waitingFor
       : state.turn.status;
@@ -1391,7 +1401,7 @@
       <div style="margin-bottom:8px">
         <b>YOUR BEST HAND</b><br>
         <span style="font-size:16px;color:#9ed2a8">
-          ${escapeHTML(describeHand(hand,hole,board))}
+          ${escapeHTML(bestHandDisplay)}
         </span>
       </div>
 
