@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.1
+// @version      0.8.2
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_081) return;
-  window.__RAZERS_POKER_ASSISTANT_081 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_082) return;
+  window.__RAZERS_POKER_ASSISTANT_082 = true;
 
-  const VERSION = '0.8.1';
+  const VERSION = '0.8.2';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -175,17 +175,8 @@
   }
 
   async function handleUpdateButtonClick() {
-    // Reserve a tab synchronously during the click so the browser does not
-    // block navigation after the asynchronous Worker version check.
-    let installerTab = null;
-    if (!(latestWorkerVersion &&
-          compareVersions(latestWorkerVersion,VERSION) > 0)) {
-      try {
-        installerTab = window.open('about:blank','_blank');
-        if (installerTab) installerTab.opener = null;
-      } catch (_) {}
-    }
-
+    // Check first without opening a temporary tab. When an update is found,
+    // the button changes to Update vX; the next click opens the installer.
     if (latestWorkerVersion &&
         compareVersions(latestWorkerVersion,VERSION) > 0) {
       openWorkerScriptInstaller();
@@ -193,22 +184,15 @@
     }
 
     const version = await checkWorkerScriptUpdate(true);
-    if (!version) {
-      try { installerTab?.close(); } catch (_) {}
-      return;
-    }
+    if (!version) return;
+
     if (compareVersions(version,VERSION) > 0) {
-      if (!installerTab) {
-        updateStatus = 'Update v' + version +
-          ' is available, but the browser blocked the installer tab. Allow pop-ups and click Update v' + version + ' again.';
-        lastSignature = '';
-        render();
-        return;
-      }
-      openWorkerScriptInstaller(installerTab);
+      updateStatus = 'Update v' + version + ' is available. Click Update v' + version + ' to install.';
+      lastSignature = '';
+      render();
       return;
     }
-    try { installerTab?.close(); } catch (_) {}
+
     updateStatus = 'Poker is already up to date (v' + VERSION + ').';
     lastSignature = '';
     render();
