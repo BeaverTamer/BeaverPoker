@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.6.7
+// @version      0.6.8
 // @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @downloadURL https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_067) return;
+  if (window.__RAZERS_POKER_ASSISTANT_068) return;
   window.__RAZERS_POKER_ASSISTANT_067 = true;
 
-  const VERSION = '0.6.7';
+  const VERSION = '0.6.8';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1003,6 +1003,16 @@
     const cat = hand?.category ?? -1;
     const opponents = getActiveOpponents(state).length;
     const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
+
+    // Do not turn an incomplete control read into an automatic fold.
+    // A zero call with no detected check/raise control is an unknown action
+    // state, not proof that folding is the correct poker decision.
+    if (call === 0 && !actions.hasCheck && !actions.hasRaise &&
+        actions.hasFold) {
+      return decide('WAIT',
+        'No call is due, but the available controls do not confirm a check. Waiting for the action controls to finish loading rather than folding on an incomplete read.',
+        'Low',actions);
+    }
 
     // PRE-FLOP: use hand quality and price, not a blanket stack-commitment rule.
     if (street === 'Preflop') {
