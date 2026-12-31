@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Razer Poker Assistant
 // @namespace    RazersPoker
-// @version      0.5.4
+// @version      0.5.5
 // @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/razer-poker-assistant.user.js
 // @downloadURL  https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/razer-poker-assistant.user.js
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_054) return;
+  if (window.__RAZERS_POKER_ASSISTANT_055) return;
   window.__RAZERS_POKER_ASSISTANT_053 = true;
 
-  const VERSION = '0.5.4';
+  const VERSION = '0.5.5';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1220,6 +1220,53 @@
       box-shadow:0 4px 18px #0008;
     `;
 
+    // Drag the panel by its title bar without interfering with its controls.
+    let dragState = null;
+
+    panel.addEventListener('pointerdown',event => {
+      const handle = event.target.closest('[data-razer-drag-handle]');
+      if (!handle || event.button !== 0) return;
+
+      const rect = panel.getBoundingClientRect();
+      dragState = {
+        pointerId:event.pointerId,
+        offsetX:event.clientX-rect.left,
+        offsetY:event.clientY-rect.top
+      };
+
+      panel.style.left = rect.left+'px';
+      panel.style.top = rect.top+'px';
+      panel.style.right = 'auto';
+      panel.style.cursor = 'grabbing';
+      handle.style.cursor = 'grabbing';
+      try { panel.setPointerCapture(event.pointerId); } catch (_) {}
+      event.preventDefault();
+    });
+
+    panel.addEventListener('pointermove',event => {
+      if (!dragState || event.pointerId !== dragState.pointerId) return;
+
+      const maxLeft = Math.max(0,window.innerWidth-panel.offsetWidth);
+      const maxTop = Math.max(0,window.innerHeight-48);
+      const left = Math.min(maxLeft,Math.max(0,event.clientX-dragState.offsetX));
+      const top = Math.min(maxTop,Math.max(0,event.clientY-dragState.offsetY));
+
+      panel.style.left = left+'px';
+      panel.style.top = top+'px';
+    });
+
+    const stopDragging = event => {
+      if (!dragState || (event && event.pointerId !== dragState.pointerId)) return;
+      const handle = panel.querySelector('[data-razer-drag-handle]');
+      if (handle) handle.style.cursor = 'grab';
+      panel.style.cursor = '';
+      dragState = null;
+    };
+
+    panel.addEventListener('pointerup',stopDragging);
+    panel.addEventListener('pointercancel',stopDragging);
+    panel.addEventListener('lostpointercapture',stopDragging);
+
     document.body.appendChild(panel);
     return panel;
   }
@@ -1378,8 +1425,12 @@
       : state.turn.status;
 
     panel.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <b style="font-size:15px">♠ Razer Poker Assistant</b>
+      <div data-razer-drag-handle
+           title="Drag to move the poker assistant"
+           style="display:flex;justify-content:space-between;align-items:center;
+                  cursor:grab;user-select:none;touch-action:none;
+                  margin:-3px -3px 4px;padding:3px">
+        <b style="font-size:15px">♠ Razer Poker Assistant <span style="font-size:10px;color:#8da6bd">↕ MOVE</span></b>
         <span style="font-size:11px;color:#8da6bd">v${VERSION}</span>
       </div>
 
