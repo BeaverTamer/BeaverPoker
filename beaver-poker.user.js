@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.2
+// @version      0.8.3
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_082) return;
-  window.__RAZERS_POKER_ASSISTANT_082 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_083) return;
+  window.__RAZERS_POKER_ASSISTANT_083 = true;
 
-  const VERSION = '0.8.2';
+  const VERSION = '0.8.3';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -288,6 +288,7 @@
       stack:numberFromText(stackLine),
       position:positionClass || (isSelf ? 'self' : null),
       roleOrAction,
+      allIn:/\ball[\s-]?in\b|\bshov(?:e|ed|ing)\b/i.test(rawText),
       active:[...element.classList].some(c => c.includes('active')),
       folded:[...element.classList].some(c => c.includes('folded')) ||
         /\bfold(?:ed)?\b/i.test(roleOrAction),
@@ -819,10 +820,12 @@
   function inferOpponentAction(player,state) {
     const name=String(player?.name||'').trim(),history=String(state?.history||'');let action='';
     if(name){const lines=history.split(/\n/).filter(line=>line.toLowerCase().includes(name.toLowerCase()));
-      for(let i=lines.length-1;i>=0;i--){const m=lines[i].toLowerCase().match(/\b(raises?|raised|bets?|bet|calls?|called|checks?|checked|folds?|folded)\b/);
+      for(let i=lines.length-1;i>=0;i--){const line=lines[i].toLowerCase();
+        if(/\ball[\s-]?in\b|\bshov(?:e|ed|ing)\b/.test(line)){action='all-in';break;}
+        const m=line.match(/\b(raises?|raised|bets?|bet|calls?|called|checks?|checked|folds?|folded)\b/);
         if(m){const w=m[1];action=/raise/.test(w)?'raise':/bet/.test(w)?'bet':/call/.test(w)?'call':/check/.test(w)?'check':'fold';break;}}
     }
-    if(!action){const f=String(player?.roleOrAction||'').toLowerCase();action=/rais/.test(f)?'raise':/bet/.test(f)?'bet':/call/.test(f)?'call':/check/.test(f)?'check':'unknown';}
+    if(!action){const f=String(player?.roleOrAction||'').toLowerCase();action=/\ball[\s-]?in\b|\bshov(?:e|ed|ing)\b/.test(f)?'all-in':/rais/.test(f)?'raise':/bet/.test(f)?'bet':/call/.test(f)?'call':/check/.test(f)?'check':'unknown';}
     return action;
   }
 
@@ -831,7 +834,7 @@
     if(hand){strength=([0.65,1.05,1.65,2.5,3.6,5,7,10,14][hand.category]||0.8)*(0.9+(hand.score?.[1]||0)/70);
       const draw=analyzeDraw(hole,board);if(draw.outs>=12)strength*=1.45;else if(draw.outs>=8)strength*=1.25;
     }else if(hole.length===2){const[a,b]=[...hole].sort((x,y)=>y.rank-x.rank);strength=a.rank===b.rank?2.2+a.rank/10:(a.rank===14?1.7:1)*(a.suit===b.suit?1.2:1)*(a.rank-b.rank<=2?1.12:1);}
-    if(action==='raise'||action==='bet')strength*=hand&&hand.category>=2?2:0.48;else if(action==='call')strength*=hand&&hand.category>=1?1.25:0.82;else if(action==='check')strength*=hand&&hand.category>=2?0.72:1.12;
+    if(action==='all-in')strength*=hand&&hand.category>=1?2.35:0.62;else if(action==='raise'||action==='bet')strength*=hand&&hand.category>=2?2:0.48;else if(action==='call')strength*=hand&&hand.category>=1?1.25:0.82;else if(action==='check')strength*=hand&&hand.category>=2?0.72:1.12;
     return Math.max(0.05,strength);
   }
 
@@ -1058,10 +1061,16 @@
       return null;
     }
 
-    const total = state.pot + actions.callAmount;
+    // If the requested call exceeds our remaining stack, only our effective
+    // stack can be matched. Any excess belongs to a side-pot calculation.
+    const stack = getStack(state);
+    const effectiveCall = stack !== null
+      ? Math.min(actions.callAmount,stack)
+      : actions.callAmount;
+    const total = state.pot + effectiveCall;
     if (total <= 0) return null;
 
-    return actions.callAmount/total;
+    return effectiveCall/total;
   }
 
   function equityDecision(equity,potOdds,actions,state) {
@@ -1137,6 +1146,21 @@
     const opponents = getActiveOpponents(state).length;
     const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
     const boardTexture = analyzeBoardTexture(state.community?.cards || []);
+    const allInOpponents = getActiveOpponents(state).filter(player => player.allIn || inferOpponentAction(player,state)==='all-in').length;
+
+    // An all-in is a separate decision: use the estimated opponent range and
+    // effective call price instead of applying ordinary bet-size heuristics.
+    // If the pot/equity read is incomplete, wait rather than inventing odds.
+    if (facingBet && allInOpponents > 0) {
+      if (!equity || potOdds === null) {
+        return decide('WAIT','An opponent is all-in. Waiting for verified pot/call data and a usable equity estimate; side-pot amounts may not be fully observable.','Low',actions);
+      }
+      const allInDecision = equityDecision(equity,potOdds,actions,state);
+      if (allInDecision) {
+        allInDecision[1] = 'Facing an all-in: ' + allInDecision[1] + ' Opponent range is heuristic; side pots can change the effective price.';
+        return allInDecision;
+      }
+    }
 
     // Do not turn an incomplete control read into an automatic fold.
     // A zero call with no detected check/raise control is an unknown action
@@ -1780,7 +1804,7 @@
         </div>
       </div>
       <div style="display:flex;gap:6px;margin-top:8px">
-        <button id="razers-poker-update"
+        <button type="button" id="razers-poker-update"
           style="flex:1;padding:7px;cursor:pointer;background:#234b35;
           color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold"
           ${updateCheckInFlight ? 'disabled' : ''}>
@@ -1817,7 +1841,11 @@
       });
 
     panel.querySelector('#razers-poker-update')
-      ?.addEventListener('click',handleUpdateButtonClick);
+      ?.addEventListener('click',event => {
+        event.preventDefault();
+        event.stopPropagation();
+        handleUpdateButtonClick();
+      });
 
     panel.querySelector('#razers-poker-copy')
       ?.addEventListener('click',() => {
