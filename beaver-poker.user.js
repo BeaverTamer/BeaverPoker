@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.5
+// @version      0.8.6
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_085) return;
-  window.__RAZERS_POKER_ASSISTANT_085 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_086) return;
+  window.__RAZERS_POKER_ASSISTANT_086 = true;
 
-  const VERSION = '0.8.5';
+  const VERSION = '0.8.6';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -27,6 +27,7 @@
   const KEY_PUBLIC = 'razers_poker_public_key';
   let latestWorkerVersion = '';
   let updateCheckInFlight = false;
+  let updateCheckPromise = null;
   let updateStatus = 'Not checked';
 
   const RANKS = {
@@ -107,34 +108,61 @@
     return 0;
   }
 
-  async function checkWorkerScriptUpdate(showFeedback = true) {
-    if (updateCheckInFlight) return latestWorkerVersion;
+  function checkWorkerScriptUpdate(showFeedback = true) {
+    // Share the startup check with a manual click instead of silently
+    // returning an empty version while the automatic request is in flight.
+    if (updateCheckPromise) return updateCheckPromise;
+
     updateCheckInFlight = true;
-    updateStatus = 'Checking Worker…';
+    updateStatus = 'Checking Worker version…';
     lastSignature = '';
     render();
-    try {
-      const response = await fetch(WORKER_BASE_URL + '/poker/version', {
-        method:'GET', cache:'no-store', headers:{'Accept':'application/json'}
-      });
-      if (!response.ok) throw new Error('Worker version check returned HTTP ' + response.status);
-      const meta = await response.json();
-      const version = String(meta?.version || '').trim();
-      if (!/^\d+(?:\.\d+){1,3}$/.test(version)) throw new Error('Worker returned an invalid Poker version.');
-      latestWorkerVersion = version;
-      updateStatus = compareVersions(version,VERSION) > 0
-        ? 'Update v' + version + ' available. Click Update to download.'
-        : 'Up to date (v' + VERSION + ').';
-      return version;
-    } catch (error) {
-      updateStatus = 'Update check failed: ' + String(error?.message || error);
-      if (!showFeedback) console.warn('[Beaver Poker] ' + updateStatus);
-      return '';
-    } finally {
-      updateCheckInFlight = false;
-      lastSignature = '';
-      render();
-    }
+
+    updateCheckPromise = (async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(),12000);
+      try {
+        const response = await fetch(WORKER_BASE_URL + '/poker/version', {
+          method:'GET',
+          cache:'no-store',
+          headers:{'Accept':'application/json'},
+          signal:controller.signal
+        });
+        if (!response.ok) {
+          let detail = '';
+          try {
+            const body = await response.json();
+            detail = body?.error ? ': ' + body.error : '';
+          } catch (_) {}
+          throw new Error('Worker version check returned HTTP ' + response.status + detail);
+        }
+        const meta = await response.json();
+        const version = String(meta?.version || '').trim();
+        if (!/^\\d+(?:\\.\\d+){1,3}$/.test(version)) {
+          throw new Error('Worker returned an invalid Poker version.');
+        }
+        latestWorkerVersion = version;
+        updateStatus = compareVersions(version,VERSION) > 0
+          ? 'Update v' + version + ' available. Click the button again to install.'
+          : 'Up to date (v' + VERSION + ').';
+        return version;
+      } catch (error) {
+        const message = error?.name === 'AbortError'
+          ? 'Worker check timed out after 12 seconds.'
+          : String(error?.message || error);
+        updateStatus = 'Update check failed: ' + message;
+        if (!showFeedback) console.warn('[Beaver Poker] ' + updateStatus);
+        return '';
+      } finally {
+        clearTimeout(timeout);
+        updateCheckInFlight = false;
+        updateCheckPromise = null;
+        lastSignature = '';
+        render();
+      }
+    })();
+
+    return updateCheckPromise;
   }
 
   function workerScriptInstallerUrl() {
@@ -1471,6 +1499,17 @@
     // Drag the panel by its title bar without interfering with its controls.
     let dragState = null;
 
+    // Keep the updater click handler on the panel itself. The poker
+    // display is rebuilt frequently, so a listener attached to a button
+    // inside panel.innerHTML can otherwise be discarded during a refresh.
+    panel.addEventListener('click',event => {
+      const updateButton = event.target?.closest?.('#razers-poker-update');
+      if (!updateButton || !panel.contains(updateButton)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      handleUpdateButtonClick();
+    });
+
     panel.addEventListener('pointerdown',event => {
       const handle = event.target.closest('[data-razer-drag-handle]');
       if (!handle || event.button !== 0) return;
@@ -1855,7 +1894,7 @@
         <button type="button" id="razers-poker-update"
           style="flex:1;padding:7px;cursor:pointer;background:#234b35;
           color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold"
-          ${updateCheckInFlight ? 'disabled' : ''}>
+          aria-live="polite">
           ${updateCheckInFlight ? 'Checking…' : (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION)>0 ? 'Update v'+escapeHTML(latestWorkerVersion) : 'Check Update')}
         </button>
         <button id="razers-poker-copy" style="flex:1;padding:7px;cursor:pointer">
@@ -1886,13 +1925,6 @@
         }
         lastSignature = '';
         render();
-      });
-
-    panel.querySelector('#razers-poker-update')
-      ?.addEventListener('click',event => {
-        event.preventDefault();
-        event.stopPropagation();
-        handleUpdateButtonClick();
       });
 
     panel.querySelector('#razers-poker-copy')
