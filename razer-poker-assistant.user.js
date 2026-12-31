@@ -713,6 +713,7 @@
       .map(parseCard).filter(Boolean);
 
     const opponents = getActiveOpponents(state).length;
+    const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
 
     if (hole.length !== 2 || board.length > 5 ||
         opponents < 1 || opponents > 9) {
@@ -954,6 +955,18 @@
     );
   }
 
+  function drawCallThreshold(outs,street,opponents) {
+    if (!outs || outs <= 0) return 0;
+    // On the flop there are two cards to come; on the turn only one.
+    const unseen = street === 'Flop' ? 47 : 46;
+    const rawHitChance = street === 'Flop'
+      ? 1 - ((unseen-outs)/unseen)*((unseen-1-outs)/(unseen-1))
+      : outs/unseen;
+    // Discount for dirty/overlapping outs and the extra competition in multiway pots.
+    const opponentFactor = opponents <= 1 ? 0.90 : opponents <= 3 ? 0.80 : 0.70;
+    return rawHitChance * opponentFactor;
+  }
+
   function advise(state,hand,draw,street,actions,potOdds,sharedPair,equity) {
     const call = actions.callAmount;
     const canCheck = call === 0 && actions.hasCheck;
@@ -1008,7 +1021,7 @@
     if (!hand) {
       if (canCheck) return decide('CHECK','No complete made hand yet; take the free card.','Low',actions);
       if (draw.outs >= 8 && potOdds !== null &&
-          potOdds <= (draw.outs >= 12 ? 0.24 : 0.17)) {
+          potOdds <= drawThreshold) {
         return decide('CALL','The draw has enough improvement potential for the verified price.','Low',actions);
       }
       return decide('FOLD','No made hand and no sufficiently priced draw.','Low',actions);
@@ -1099,7 +1112,7 @@
       if (potOdds !== null && potOdds <= 0.14) {
         return decide('CALL','A lower pair has enough showdown value to continue at this small verified price.','Low',actions);
       }
-      if (draw.outs >= 8 && potOdds !== null && potOdds <= 0.22) {
+      if (draw.outs >= 8 && potOdds !== null && potOdds <= drawThreshold) {
         return decide('CALL','Pair plus draw: continue when the verified price gives the combined hand enough value.','Low',actions);
       }
       return decide('FOLD','Lower pair without a strong draw facing more than a small price.','Medium',actions);
@@ -1113,8 +1126,8 @@
       if (!facingBet) {
         return decide('CHECK','Strong draw; take the free card in a multiway pot rather than bluffing into several players.','Medium',actions);
       }
-      if (potOdds !== null && potOdds <= 0.24) {
-        return decide('CALL','Strong draw has enough immediate improvement potential for this verified price.','Medium',actions);
+      if (potOdds !== null && potOdds <= drawThreshold) {
+        return decide('CALL','Strong draw has enough improvement potential for this street and verified price.','Medium',actions);
       }
       return decide('FOLD','Strong draw, but the current call price is too high.','Medium',actions);
     }
@@ -1125,8 +1138,8 @@
       if (!facingBet) {
         return decide('CHECK','Take the free card with a good draw.','Medium',actions);
       }
-      if (potOdds !== null && potOdds <= 0.17) {
-        return decide('CALL','The verified price is reasonable for this draw.','Low',actions);
+      if (potOdds !== null && potOdds <= drawThreshold) {
+        return decide('CALL','The verified price is reasonable for this draw on this street.','Low',actions);
       }
       return decide('FOLD','The draw does not have enough immediate equity for this call price.','Low',actions);
     }
