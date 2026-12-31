@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.3
+// @version      0.8.4
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_083) return;
-  window.__RAZERS_POKER_ASSISTANT_083 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_084) return;
+  window.__RAZERS_POKER_ASSISTANT_084 = true;
 
-  const VERSION = '0.8.3';
+  const VERSION = '0.8.4';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -329,7 +329,7 @@
       /^CALL(?:\s+ALL[\s-]?IN)?\s+\$?[\d,.]+[KMB]?\b/.test(x)
     );
 
-    const raiseButton = labels.find(x => /^RAISE(?:\s|$)/.test(x));
+    const raiseButton = labels.find(x => /^(?:RAISE|BET)(?:\s|$)/.test(x));
     const allInButton = labels.find(x => /\bALL[\s-]?IN\b/.test(x));
     const checkButton = labels.find(x => /^CHECK(?:\s|$)/.test(x));
     const foldButton = labels.find(x => /^FOLD(?:\s|$)/.test(x));
@@ -341,6 +341,8 @@
     const input = root.querySelector(
       'input.input-money:not([type="hidden"])'
     );
+    const sizingPresets = labels.some(x => /^(?:MIN|MAX|POT|1\/2|3\/4)$/.test(x));
+    const hasSizingControls = !!input && sizingPresets;
 
     const callAmount = callMatch
       ? money(callMatch[1])
@@ -352,10 +354,10 @@
       raiseTarget:input ? money(input.value) : null,
       hasCall:!!callButton,
       hasCheck:!!checkButton,
-      hasRaise:!!raiseButton || !!allInButton,
+      hasRaise:!!raiseButton || !!allInButton || hasSizingControls,
       hasFold:!!foldButton,
       callButton:callButton || null,
-      raiseButton:raiseButton || allInButton || null,
+      raiseButton:raiseButton || allInButton || (hasSizingControls ? 'BET SIZING CONTROLS' : null),
       checkButton:checkButton || null,
       foldButton:foldButton || null,
       controlsVisible:visible.length > 0
@@ -392,7 +394,10 @@
       ? streets[streets.length - 1][1].toLowerCase()
       : null;
 
-    return {currentGameId,street,currentGameHistory};
+    const lateJoiners = [...currentGameHistory.matchAll(/^(.+?)\s+joined the table\s*$/gim)]
+      .map(match => clean(match[1]).toLowerCase());
+
+    return {currentGameId,street,currentGameHistory,lateJoiners};
   }
 
   function readPot(root) {
@@ -540,7 +545,8 @@
       potCandidates:readPotCandidates(root),
       actions,
       turn,
-      history:history.currentGameHistory
+      history:history.currentGameHistory,
+      lateJoiners:history.lateJoiners
     };
   }
 
@@ -849,12 +855,16 @@
     return player?.folded ||
       status === 'fold' ||
       status === 'folded' ||
-      status.includes('sitting out');
+      status.includes('sitting out') ||
+      status.includes('waiting bb') ||
+      status.includes('waiting big blind');
   }
 
   function getActiveOpponents(state) {
+    const lateJoiners = new Set((state.lateJoiners || []).map(name => String(name).toLowerCase()));
     return (state.opponents || []).filter(player =>
-      player && !isFoldedPlayer(player)
+      player && !isFoldedPlayer(player) &&
+      !lateJoiners.has(String(player.name || '').toLowerCase())
     );
   }
 
@@ -929,7 +939,7 @@
     );
 
     const checkButton = labels.find(x => /^CHECK(?:\s|$)/.test(x));
-    const raiseButton = labels.find(x => /^RAISE(?:\s|$)/.test(x));
+    const raiseButton = labels.find(x => /^(?:RAISE|BET)(?:\s|$)/.test(x));
     const allInButton = labels.find(x => /\bALL[\s-]?IN\b/.test(x));
     const foldButton = labels.find(x => /^FOLD(?:\s|$)/.test(x));
 
@@ -946,6 +956,9 @@
 
     const readerActions = (state.actions?.available || [])
       .map(x => String(x).toUpperCase());
+    const hasSizingPresets = readerActions.some(x => /^(?:MIN|MAX|POT|1\/2|3\/4)$/.test(x));
+    const hasSizingControls = state.actions?.raiseTarget !== null &&
+      state.actions?.raiseTarget !== undefined && hasSizingPresets;
 
     const hasCall = !!callButton ||
       readerActions.some(x => /^CALL\s+\$/.test(x));
@@ -953,8 +966,8 @@
     const hasCheck = !!checkButton ||
       readerActions.some(x => /^CHECK(?:\s|$)/.test(x));
 
-    const hasRaise = !!raiseButton || !!allInButton ||
-      readerActions.some(x => /^RAISE(?:\s|$)/.test(x) || /\bALL[\s-]?IN\b/.test(x));
+    const hasRaise = !!raiseButton || !!allInButton || hasSizingControls ||
+      readerActions.some(x => /^(?:RAISE|BET)(?:\s|$)/.test(x) || /\bALL[\s-]?IN\b/.test(x));
 
     const hasFold = !!foldButton ||
       readerActions.some(x => /^FOLD(?:\s|$)/.test(x));
