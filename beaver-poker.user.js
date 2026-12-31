@@ -2,11 +2,12 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.7
+// @version      0.8.8
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
 // @connect      tornproxy.thebeavertamer.workers.dev
 // @run-at       document-idle
 // ==/UserScript==
@@ -14,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_087) return;
-  window.__RAZERS_POKER_ASSISTANT_087 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_088) return;
+  window.__RAZERS_POKER_ASSISTANT_088 = true;
 
-  const VERSION = '0.8.7';
+  const VERSION = '0.8.8';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -109,8 +110,6 @@
   }
 
   function checkWorkerScriptUpdate(showFeedback = true) {
-    // Share the startup check with a manual click instead of silently
-    // returning an empty version while the automatic request is in flight.
     if (updateCheckPromise) return updateCheckPromise;
 
     updateCheckInFlight = true;
@@ -118,49 +117,44 @@
     lastSignature = '';
     render();
 
-    updateCheckPromise = (async () => {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(),12000);
-      try {
-        const response = await fetch(WORKER_BASE_URL + '/poker/version', {
-          method:'GET',
-          cache:'no-store',
-          headers:{'Accept':'application/json'},
-          signal:controller.signal
-        });
-        if (!response.ok) {
-          let detail = '';
+    updateCheckPromise = new Promise((resolve,reject) => {
+      GM_xmlhttpRequest({
+        method:'GET',
+        url:WORKER_BASE_URL + '/poker/version?t=' + Date.now(),
+        timeout:12000,
+        headers:{'Accept':'application/json','Cache-Control':'no-cache'},
+        onload:response => {
+          if (response.status < 200 || response.status >= 300) {
+            return reject(new Error('Worker version check returned HTTP ' + response.status));
+          }
           try {
-            const body = await response.json();
-            detail = body?.error ? ': ' + body.error : '';
-          } catch (_) {}
-          throw new Error('Worker version check returned HTTP ' + response.status + detail);
-        }
-        const meta = await response.json();
-        const version = String(meta?.version || '').trim();
-        if (!/^\\d+(?:\\.\\d+){1,3}$/.test(version)) {
-          throw new Error('Worker returned an invalid Poker version.');
-        }
-        latestWorkerVersion = version;
-        updateStatus = compareVersions(version,VERSION) > 0
-          ? 'Update v' + version + ' available. Click the button again to install.'
-          : 'Up to date (v' + VERSION + ').';
-        return version;
-      } catch (error) {
-        const message = error?.name === 'AbortError'
-          ? 'Worker check timed out after 12 seconds.'
-          : String(error?.message || error);
-        updateStatus = 'Update check failed: ' + message;
-        if (!showFeedback) console.warn('[Beaver Poker] ' + updateStatus);
-        return '';
-      } finally {
-        clearTimeout(timeout);
-        updateCheckInFlight = false;
-        updateCheckPromise = null;
-        lastSignature = '';
-        render();
-      }
-    })();
+            const meta = response.responseText ? JSON.parse(response.responseText) : null;
+            const version = String(meta?.version || '').trim();
+            if (!/^\d+(?:\.\d+){1,3}$/.test(version)) {
+              return reject(new Error('Worker returned an invalid Poker version.'));
+            }
+            latestWorkerVersion = version;
+            updateStatus = compareVersions(version,VERSION) > 0
+              ? 'Update v' + version + ' available.'
+              : 'Up to date (v' + VERSION + ').';
+            resolve(version);
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onerror:() => reject(new Error('Worker version check network error.')),
+        ontimeout:() => reject(new Error('Worker check timed out after 12 seconds.'))
+      });
+    }).catch(error => {
+      updateStatus = 'Update check failed: ' + String(error?.message || error);
+      if (!showFeedback) console.warn('[Beaver Poker] ' + updateStatus);
+      return '';
+    }).finally(() => {
+      updateCheckInFlight = false;
+      updateCheckPromise = null;
+      lastSignature = '';
+      render();
+    });
 
     return updateCheckPromise;
   }
@@ -203,27 +197,26 @@
   }
 
   async function handleUpdateButtonClick() {
-    // Check first without opening a temporary tab. When an update is found,
-    // the button changes to Update vX; the next click opens the installer.
-    if (latestWorkerVersion &&
-        compareVersions(latestWorkerVersion,VERSION) > 0) {
+    // Open a tab during the user gesture so browser popup protection does not
+    // block navigation after the asynchronous Worker version check.
+    let installTab = null;
+    if (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION) > 0) {
       openWorkerScriptInstaller();
       return;
     }
+    try { installTab = window.open('about:blank','_blank'); } catch (_) {}
 
     const version = await checkWorkerScriptUpdate(true);
-    if (!version) return;
-
-    if (compareVersions(version,VERSION) > 0) {
-      updateStatus = 'Update v' + version + ' is available. Click Update v' + version + ' to install.';
-      lastSignature = '';
-      render();
+    if (version && compareVersions(version,VERSION) > 0) {
+      openWorkerScriptInstaller(installTab);
       return;
     }
-
-    updateStatus = 'Poker is already up to date (v' + VERSION + ').';
-    lastSignature = '';
-    render();
+    try { if (installTab && !installTab.closed) installTab.close(); } catch (_) {}
+    if (!version && installTab) {
+      updateStatus += ' If needed, check browser pop-up permissions.';
+      lastSignature = '';
+      render();
+    }
   }
 
   // --------------------------------------------------
