@@ -1,8 +1,8 @@
 
 // ==UserScript==
-// @name         Razer Poker Assistant
+// @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.5.8
+// @version      0.5.9
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        none
@@ -12,10 +12,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_058) return;
-  window.__RAZERS_POKER_ASSISTANT_058 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_059) return;
+  window.__RAZERS_POKER_ASSISTANT_059 = true;
 
-  const VERSION = '0.5.8';
+  const VERSION = '0.5.9';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1264,7 +1264,7 @@
       if (panel.dataset.waiting !== '1') {
         panel.dataset.waiting = '1';
         panel.innerHTML = `
-          <b>♠ Razer Poker Assistant <span style="color:#8da6bd">v${VERSION}</span></b>
+          <b>♠ Beaver Poker <span style="color:#8da6bd">v${VERSION}</span></b>
           <p style="color:#9eacba">Waiting for a poker table…</p>
         `;
       }
@@ -1378,7 +1378,7 @@
            style="display:flex;justify-content:space-between;align-items:center;
                   cursor:grab;user-select:none;touch-action:none;
                   margin:-3px -3px 4px;padding:3px">
-        <b style="font-size:15px">♠ Razer Poker Assistant <span style="font-size:10px;color:#8da6bd">↕ MOVE</span></b>
+        <b style="font-size:15px">♠ Beaver Poker <span style="font-size:10px;color:#8da6bd">↕ MOVE</span></b>
         <span style="font-size:11px;color:#8da6bd">v${VERSION}</span>
       </div>
 
@@ -1591,7 +1591,7 @@
 
     setInterval(render,350);
 
-    console.log('[Razer Poker Assistant] v'+VERSION+' initialized');
+    console.log('[Beaver Poker] v'+VERSION+' initialized');
   }
 
   if (document.body) {
