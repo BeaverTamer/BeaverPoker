@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.7.5
+// @version      0.7.6
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_075) return;
-  window.__RAZERS_POKER_ASSISTANT_075 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_076) return;
+  window.__RAZERS_POKER_ASSISTANT_076 = true;
 
-  const VERSION = '0.7.5';
+  const VERSION = '0.7.6';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -45,6 +45,7 @@
   let observer = null;
   let queued = false;
   let detailsOpen = false;
+  let settingsOpen = false;
   let latestState = null;
 
   const clean = value =>
@@ -1464,6 +1465,9 @@
   }
 
   function render() {
+    const existingSettings = panel.querySelector('#razers-poker-settings');
+    if (existingSettings) settingsOpen = existingSettings.open;
+
     const root = document.querySelector(ROOT_SELECTOR);
 
     if (root !== lastRoot) {
@@ -1757,7 +1761,7 @@
         and are never entered automatically. No poker actions are clicked.
       </div>
 
-      <details style="margin-top:10px">
+      <details id="razers-poker-settings" style="margin-top:10px" ${settingsOpen ? 'open' : ''}>
         <summary style="padding:7px;cursor:pointer;background:#202831;color:#aab4c0;border:1px solid #46515e;border-radius:6px">
           Access &amp; update settings
         </summary>
