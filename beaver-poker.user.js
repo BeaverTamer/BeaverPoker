@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.6.6
+// @version      0.6.7
 // @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @downloadURL https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_066) return;
-  window.__RAZERS_POKER_ASSISTANT_066 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_067) return;
+  window.__RAZERS_POKER_ASSISTANT_067 = true;
 
-  const VERSION = '0.6.6';
+  const VERSION = '0.6.7';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -598,60 +598,79 @@
   }
 
   function analyzeDraw(hole,board) {
-    const cards = [...hole,...board]
-      .map(parseCard).filter(Boolean);
+    const parsedHole = hole.map(parseCard).filter(Boolean);
+    const parsedBoard = board.map(parseCard).filter(Boolean);
+    const cards = [...parsedHole,...parsedBoard];
 
-    if (board.length < 3 || board.length >= 5 || cards.length < 5) {
+    if (parsedBoard.length < 3 || parsedBoard.length >= 5 || cards.length < 5) {
       return {
         text:'No active draw detected',
         outs:0,flushOuts:0,straightOuts:0
       };
     }
 
+    const known = new Set(cards.map(c => c.rank+'-'+c.suit));
     const suitCounts = {};
-    cards.forEach(c =>
-      suitCounts[c.suit] = (suitCounts[c.suit] || 0)+1
+    const holeSuitCounts = {};
+    cards.forEach(c => {
+      suitCounts[c.suit] = (suitCounts[c.suit] || 0)+1;
+    });
+    parsedHole.forEach(c => {
+      holeSuitCounts[c.suit] = (holeSuitCounts[c.suit] || 0)+1;
+    });
+
+    // A four-flush entirely on the board is not our personal flush draw.
+    // We need at least one matching hole card, and exactly four known cards
+    // of that suit; five already means the flush is made.
+    const flushSuit = Object.keys(suitCounts).find(s =>
+      suitCounts[s] === 4 && (holeSuitCounts[s] || 0) >= 1
     );
 
-    const flushSuit = Object.keys(suitCounts)
-      .find(s => suitCounts[s] >= 4);
-
-    const flushOuts = flushSuit
-      ? Math.max(0,13-suitCounts[flushSuit])
-      : 0;
+    const flushCards = new Set();
+    if (flushSuit) {
+      for (let rank = 2; rank <= 14; rank++) {
+        const key = rank+'-'+flushSuit;
+        if (!known.has(key)) flushCards.add(key);
+      }
+    }
 
     const ranks = [...new Set(cards.map(c => c.rank))];
     if (ranks.includes(14)) ranks.push(1);
 
     const straightRanks = new Set();
-
     for (let start = 1; start <= 10; start++) {
       const window = [start,start+1,start+2,start+3,start+4];
-
       if (window.filter(r => ranks.includes(r)).length === 4) {
         const missing = window.find(r => !ranks.includes(r));
         if (missing) straightRanks.add(missing === 1 ? 14 : missing);
       }
     }
 
-    const straightOuts = straightRanks.size*4;
-    const outs = Math.min(15,flushOuts+straightOuts);
+    const straightCards = new Set();
+    for (const rank of straightRanks) {
+      for (const suit of ['hearts','diamonds','clubs','spades']) {
+        const key = rank+'-'+suit;
+        if (!known.has(key)) straightCards.add(key);
+      }
+    }
+
+    // Count unique cards, not the sum of overlapping flush and straight outs.
+    const combinedOuts = new Set([...flushCards,...straightCards]);
+    const outs = combinedOuts.size;
+    const flushOuts = flushCards.size;
+    const straightOuts = straightCards.size;
     const descriptions = [];
 
-    if (flushOuts) {
-      descriptions.push('Flush draw ('+flushOuts+' outs)');
-    }
-
-    if (straightOuts) {
-      descriptions.push('Straight draw (approximately '+straightOuts+' outs)');
-    }
+    if (flushOuts) descriptions.push('Flush draw ('+flushOuts+' outs)');
+    if (straightOuts) descriptions.push('Straight draw ('+straightOuts+' outs)');
 
     return {
-      text:descriptions.join(' · ') ||
-        'No active flush or straight draw detected',
+      text:descriptions.join(' · ') || 'No active flush or straight draw detected',
       outs,
       flushOuts,
-      straightOuts
+      straightOuts,
+      uniqueOuts:outs,
+      overlappingOuts:flushOuts+straightOuts-outs
     };
   }
 
@@ -944,11 +963,20 @@
       );
     }
 
+    if (actualEquity >= potOdds && actualEquity < requiredEquity) {
+      return decide(
+        'FOLD',
+        'Mathematically close: estimated equity is above break-even but does not clear the safety margin. Strategically marginal because opponent ranges are unknown.',
+        'MARGINAL',
+        actions
+      );
+    }
+
     return decide(
       'FOLD',
       'Estimated equity is '+(actualEquity*100).toFixed(1)+
       '%, below the '+(potOdds*100).toFixed(1)+
-      '% break-even threshold. The call is not justified by this estimate.',
+      '% break-even threshold. This is a mathematical price-based fold, not proof that the hand is beaten.',
       equity.opponents >= 4 ? 'Low' : 'Medium',
       actions
     );
@@ -1053,8 +1081,11 @@
       if (!facingBet && actions.hasRaise) {
         return decide('RAISE','Two pair is usually strong enough to bet for value.','High',actions);
       }
+      if (facingBet && actions.hasRaise && potOdds !== null && potOdds <= 0.18) {
+        return decide('RAISE','Two pair facing a manageable bet: raise for value while weaker pairs and draws can continue.','Medium',actions);
+      }
       if (facingBet && potOdds !== null && potOdds > 0.40) {
-        return decide('FOLD','Two pair facing an unusually expensive verified price; stronger hands are plausible.','Medium',actions);
+        return decide('FOLD','Two pair facing an unusually expensive verified price; stronger hands are plausible. This is a strategic caution, not a certainty that you are beaten.','Medium',actions);
       }
       return decide(facingBet ? 'CALL' : 'CHECK',
         'Two pair is a strong made hand. Continue at normal prices instead of auto-folding based on stack size.','Medium',actions);
@@ -1087,8 +1118,11 @@
             ? 'Overpair: bet for value and deny free cards.'
             : 'Top pair with a strong kicker: value bet instead of checking back.','High',actions);
         }
+        if (facingBet && actions.hasRaise && potOdds !== null && potOdds <= 0.12) {
+          return decide('RAISE','Overpair or top pair with a strong kicker facing a small bet: raise for value and deny draws a cheap card.','Medium',actions);
+        }
         if (facingBet && potOdds !== null && potOdds > 0.38) {
-          return decide('FOLD','One pair facing a very expensive verified price; this is where disciplined folds matter.','Medium',actions);
+          return decide('FOLD','One pair facing a very expensive verified price; this is a strategic fold based on price and hand strength, not a certainty that you are beaten.','Medium',actions);
         }
         return decide(facingBet ? 'CALL' : 'CHECK',
           'Overpair or top pair with a strong kicker. Continue at ordinary prices; stack percentage alone is not a fold signal.','Medium',actions);
@@ -1099,6 +1133,9 @@
         }
         if (facingBet && potOdds !== null && potOdds <= 0.24) {
           return decide('CALL','Top pair can profitably continue against a reasonable verified price, even with a weaker kicker.','Medium',actions);
+        }
+        if (facingBet && potOdds !== null && potOdds <= 0.29) {
+          return decide('FOLD','Close decision: the price is just outside the normal continue range for top pair with a weaker kicker. This is MARGINAL, not a high-certainty fold.','MARGINAL',actions);
         }
         if (facingBet && potOdds === null && stackRatio !== null && stackRatio <= 0.25) {
           return decide('CALL','Top pair is worth continuing with when the pot price cannot be verified and the call is moderate.','Low',actions);
@@ -1112,10 +1149,13 @@
       if (potOdds !== null && potOdds <= 0.14) {
         return decide('CALL','A lower pair has enough showdown value to continue at this small verified price.','Low',actions);
       }
+      if (potOdds !== null && potOdds <= 0.18) {
+        return decide('FOLD','Close decision with a lower pair: the price is slightly above the normal continue range. Marked marginal because board texture and opponent range are uncertain.','MARGINAL',actions);
+      }
       if (draw.outs >= 8 && potOdds !== null && potOdds <= drawThreshold) {
         return decide('CALL','Pair plus draw: continue when the verified price gives the combined hand enough value.','Low',actions);
       }
-      return decide('FOLD','Lower pair without a strong draw facing more than a small price.','Medium',actions);
+      return decide('FOLD','Lower pair without a strong draw facing more than a small price. This is a strategic fold at the current price, not a claim that the opponent certainly has you beaten.','Medium',actions);
     }
 
     // DRAW-ONLY HANDS: call according to the immediate price; semi-bluff selectively.
@@ -1129,7 +1169,10 @@
       if (potOdds !== null && potOdds <= drawThreshold) {
         return decide('CALL','Strong draw has enough improvement potential for this street and verified price.','Medium',actions);
       }
-      return decide('FOLD','Strong draw, but the current call price is too high.','Medium',actions);
+      if (potOdds !== null && potOdds <= drawThreshold+0.04) {
+        return decide('FOLD','Strong draw, but the price is just above the estimated draw threshold. This is a marginal price decision; outs may be dirty or opponent ranges stronger than random.','MARGINAL',actions);
+      }
+      return decide('FOLD','Strong draw, but the current call price is too high. This is a mathematical price-based fold, not proof the draw cannot win.','Medium',actions);
     }
     if (draw.outs >= 8) {
       if (!facingBet && actions.hasRaise && opponents <= 1) {
@@ -1141,7 +1184,10 @@
       if (potOdds !== null && potOdds <= drawThreshold) {
         return decide('CALL','The verified price is reasonable for this draw on this street.','Low',actions);
       }
-      return decide('FOLD','The draw does not have enough immediate equity for this call price.','Low',actions);
+      if (potOdds !== null && potOdds <= drawThreshold+0.04) {
+        return decide('FOLD','The draw is just short of the estimated price threshold. This is MARGINAL because outs and opponent ranges are uncertain.','MARGINAL',actions);
+      }
+      return decide('FOLD','The draw does not have enough immediate equity for this call price. This is a price-based estimate, not certainty.','Low',actions);
     }
     if (!facingBet) {
       return decide('CHECK','No made hand or strong draw: avoid a low-equity bluff and take the free card.','Low',actions);
@@ -1152,7 +1198,11 @@
         equity.equity >= potOdds + 0.08) {
       return decide('CALL','Heads-up simulation shows a meaningful equity cushion over the verified price.','Low',actions);
     }
-    return decide('FOLD','No made hand, no meaningful draw, and no clear price advantage.','Medium',actions);
+    if (equity && opponents === 1 && potOdds !== null &&
+        equity.equity >= potOdds-0.03) {
+      return decide('FOLD','The random-card estimate is close to break-even but does not show a reliable edge. This is MARGINAL: opponent ranges and simulation uncertainty can change the result.','MARGINAL',actions);
+    }
+    return decide('FOLD','No made hand, no meaningful draw, and no clear price advantage. This is a strategic fold based on available information, not certainty.','Medium',actions);
   }
 
   // --------------------------------------------------
