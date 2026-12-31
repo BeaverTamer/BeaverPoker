@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.4
+// @version      0.8.5
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_084) return;
-  window.__RAZERS_POKER_ASSISTANT_084 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_085) return;
+  window.__RAZERS_POKER_ASSISTANT_085 = true;
 
-  const VERSION = '0.8.4';
+  const VERSION = '0.8.5';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1271,6 +1271,39 @@
         'Strong made hand. Continue; do not fold solely because the call is a large fraction of your stack.','Medium',actions);
     }
     if (cat === 2) {
+      // If both pair ranks are already paired on the board, this is a
+      // board-made two-pair hand. Our hole cards only supply the kicker;
+      // do not mislabel it as personal two-pair value or auto-bet it.
+      const boardRankCounts = {};
+      (state.community?.cards || []).map(parseCard).filter(Boolean)
+        .forEach(card => {
+          boardRankCounts[card.rank] = (boardRankCounts[card.rank] || 0) + 1;
+        });
+      const boardSuppliesBothPairs =
+        (boardRankCounts[hand.score[1]] || 0) >= 2 &&
+        (boardRankCounts[hand.score[2]] || 0) >= 2;
+
+      if (boardSuppliesBothPairs) {
+        if (!facingBet) {
+          return decide('CHECK',
+            'Both pair ranks are already on the board. Your private cards only supply the kicker; this is not a value-betting two-pair hand.',
+            'High',actions);
+        }
+        if (equity && potOdds !== null && equity.equity >= potOdds + 0.05) {
+          return decide('CALL',
+            'The board supplies both pairs. Continue only because the estimated showdown share clears the verified price; do not raise for value.',
+            'Low',actions);
+        }
+        if (potOdds !== null && potOdds <= 0.06) {
+          return decide('CALL',
+            'The board supplies both pairs. The call is exceptionally small, so continue cautiously for kicker value.',
+            'Low',actions);
+        }
+        return decide('FOLD',
+          'The board supplies both pairs and your hole cards only provide a kicker. Without a verified price and clear equity edge, do not inflate the pot.',
+          'Medium',actions);
+      }
+
       if (!facingBet && actions.hasRaise) {
         return decide('RAISE','Two pair is usually strong enough to bet for value.','High',actions);
       }
