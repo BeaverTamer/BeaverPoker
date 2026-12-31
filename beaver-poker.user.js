@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.7.7
+// @version      0.7.8
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_077) return;
-  window.__RAZERS_POKER_ASSISTANT_077 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_078) return;
+  window.__RAZERS_POKER_ASSISTANT_078 = true;
 
-  const VERSION = '0.7.7';
+  const VERSION = '0.7.8';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -767,6 +767,39 @@
     return 'Waiting for flop';
   }
 
+  function analyzeBoardTexture(board) {
+    const cards=(board||[]).map(parseCard).filter(Boolean);
+    if(!cards.length)return{paired:false,monotone:false,twoTone:false,connected:false,highCards:0,wetness:0,label:'No community cards'};
+    const ranks=cards.map(c=>c.rank).sort((a,b)=>b-a),counts={},suits={};
+    ranks.forEach(r=>counts[r]=(counts[r]||0)+1);cards.forEach(c=>suits[c.suit]=(suits[c.suit]||0)+1);
+    const paired=Object.values(counts).some(n=>n>=2),monotone=Object.values(suits).some(n=>n>=3),twoTone=Object.values(suits).some(n=>n===2);
+    const unique=[...new Set(ranks)],aceLow=unique.includes(14)?[...unique,1]:unique;let bestRun=1;
+    for(let start=1;start<=10;start++)bestRun=Math.max(bestRun,[start,start+1,start+2,start+3,start+4].filter(v=>aceLow.includes(v)).length);
+    const connected=bestRun>=3,highCards=ranks.filter(r=>r>=11).length;
+    const wetness=Math.max(0,Math.min(5,(monotone?2:twoTone?1:0)+(connected?2:bestRun===2?1:0)+(paired?-1:0)+(highCards>=2?1:0)));
+    const parts=[];if(paired)parts.push('paired');if(monotone)parts.push('three-flush');else if(twoTone)parts.push('two-tone');if(connected)parts.push('connected');if(!parts.length)parts.push('dry');
+    return{paired,monotone,twoTone,connected,highCards,wetness,label:parts.join(' · '),maxRun:bestRun};
+  }
+
+  function inferOpponentAction(player,state) {
+    const name=String(player?.name||'').trim(),history=String(state?.history||'');let action='';
+    if(name){const lines=history.split(/\\n/).filter(line=>line.toLowerCase().includes(name.toLowerCase()));
+      for(let i=lines.length-1;i>=0;i--){const m=lines[i].toLowerCase().match(/\\b(raises?|raised|bets?|bet|calls?|called|checks?|checked|folds?|folded)\\b/);
+        if(m){const w=m[1];action=/raise/.test(w)?'raise':/bet/.test(w)?'bet':/call/.test(w)?'call':/check/.test(w)?'check':'fold';break;}}
+    }
+    if(!action){const f=String(player?.roleOrAction||'').toLowerCase();action=/rais/.test(f)?'raise':/bet/.test(f)?'bet':/call/.test(f)?'call':/check/.test(f)?'check':'unknown';}
+    return action;
+  }
+
+  function opponentHandWeight(hole,board,action) {
+    const hand=board.length>=3?evaluateHand(hole,board):null;let strength=0.8;
+    if(hand){strength=([0.65,1.05,1.65,2.5,3.6,5,7,10,14][hand.category]||0.8)*(0.9+(hand.score?.[1]||0)/70);
+      const draw=analyzeDraw(hole,board);if(draw.outs>=12)strength*=1.45;else if(draw.outs>=8)strength*=1.25;
+    }else if(hole.length===2){const[a,b]=[...hole].sort((x,y)=>y.rank-x.rank);strength=a.rank===b.rank?2.2+a.rank/10:(a.rank===14?1.7:1)*(a.suit===b.suit?1.2:1)*(a.rank-b.rank<=2?1.12:1);}
+    if(action==='raise'||action==='bet')strength*=hand&&hand.category>=2?2:0.48;else if(action==='call')strength*=hand&&hand.category>=1?1.25:0.82;else if(action==='check')strength*=hand&&hand.category>=2?0.72:1.12;
+    return Math.max(0.05,strength);
+  }
+
   // --------------------------------------------------
   // OPPONENT COUNT + MONTE CARLO EQUITY
   // --------------------------------------------------
@@ -810,98 +843,28 @@
   }
 
   function estimateEquity(state) {
-    const hole = (state.self?.cards || [])
-      .map(parseCard).filter(Boolean);
-
-    const board = (state.community?.cards || [])
-      .map(parseCard).filter(Boolean);
-
-    const opponents = getActiveOpponents(state).length;
-
-    if (hole.length !== 2 || board.length > 5 ||
-        opponents < 1 || opponents > 9) {
-      return null;
-    }
-
-    const excluded = new Set();
-
-    for (const card of [...hole,...board]) {
-      const key = card.rank+'-'+card.suit;
-      if (excluded.has(key)) return null;
-      excluded.add(key);
-    }
-
-    const missingBoard = 5-board.length;
-    const cardsNeeded = opponents*2+missingBoard;
-
-    if (cardsNeeded > 52-excluded.size) return null;
-
-    let shares = 0;
-    let wins = 0;
-    let ties = 0;
-    let completed = 0;
-
-    for (let sim = 0; sim < EQUITY_SIMULATIONS; sim++) {
-      const deck = shuffle(makeDeck(excluded));
-      let index = 0;
-
-      const opponentHands = [];
-
-      for (let i = 0; i < opponents; i++) {
-        opponentHands.push([
-          deck[index++],
-          deck[index++]
-        ]);
+    const hole=(state.self?.cards||[]).map(parseCard).filter(Boolean),board=(state.community?.cards||[]).map(parseCard).filter(Boolean),opponents=getActiveOpponents(state);
+    if(hole.length!==2||board.length>5||opponents.length<1||opponents.length>9)return null;
+    const excluded=new Set();for(const c of [...hole,...board]){const k=c.rank+'-'+c.suit;if(excluded.has(k))return null;excluded.add(k);}
+    const missingBoard=5-board.length;if(opponents.length*2+missingBoard>52-excluded.size)return null;
+    const profiles=opponents.map(player=>({player,action:inferOpponentAction(player,state)}));let shares=0,wins=0,ties=0,completed=0;
+    const simulations=Math.min(EQUITY_SIMULATIONS,350);
+    for(let sim=0;sim<simulations;sim++){
+      const deck=shuffle(makeDeck(excluded)),opponentHands=[];let valid=true;
+      for(const profile of profiles){if(deck.length<2){valid=false;break;}let chosen=null,best=-1;
+        for(let sample=0;sample<8;sample++){const i=Math.floor(Math.random()*deck.length);let j=Math.floor(Math.random()*(deck.length-1));if(j>=i)j++;
+          const candidate=[deck[i],deck[j]],weight=opponentHandWeight(candidate,board,profile.action),score=Math.pow(Math.random(),1/Math.max(0.05,weight));
+          if(score>best){best=score;chosen=candidate;}}
+        if(!chosen){valid=false;break;}opponentHands.push(chosen);const keys=new Set(chosen.map(c=>c.rank+'-'+c.suit));
+        for(let i=deck.length-1;i>=0;i--)if(keys.has(deck[i].rank+'-'+deck[i].suit))deck.splice(i,1);
       }
-
-      const runout = [
-        ...board,
-        ...deck.slice(index,index+missingBoard)
-      ];
-
-      const heroHand = evaluateHand(hole,runout);
-      if (!heroHand) continue;
-
-      let bestScore = heroHand.score;
-      let winners = 1;
-      let heroWins = true;
-
-      for (const opponentHole of opponentHands) {
-        const opponentHand = evaluateHand(opponentHole,runout);
-        if (!opponentHand) continue;
-
-        const result = compare(opponentHand.score,bestScore);
-
-        if (result > 0) {
-          bestScore = opponentHand.score;
-          winners = 1;
-          heroWins = false;
-        } else if (result === 0) {
-          winners++;
-        }
-      }
-
-      if (heroWins && winners === 1) {
-        wins++;
-        shares += 1;
-      } else if (heroWins && winners > 1) {
-        ties++;
-        shares += 1/winners;
-      }
-
-      completed++;
+      if(!valid||deck.length<missingBoard)continue;const runout=[...board,...deck.slice(0,missingBoard)],hero=evaluateHand(hole,runout);if(!hero)continue;
+      let bestScore=hero.score,winners=1,heroBest=true;
+      for(const opp of opponentHands){const h=evaluateHand(opp,runout);if(!h)continue;const result=compare(h.score,bestScore);if(result>0){bestScore=h.score;winners=1;heroBest=false;}else if(result===0)winners++;}
+      if(heroBest){if(winners===1){wins++;shares++;}else{ties++;shares+=1/winners;}}completed++;
     }
-
-    if (!completed) return null;
-
-    return {
-      equity:shares/completed,
-      outrightWinRate:wins/completed,
-      tieRate:ties/completed,
-      opponents,
-      simulations:completed,
-      model:'Random opponent cards'
-    };
+    if(!completed)return null;
+    return{equity:shares/completed,outrightWinRate:wins/completed,tieRate:ties/completed,opponents:opponents.length,simulations:completed,model:'Action-weighted opponent range heuristic',profiles:profiles.map(p=>({name:p.player.name,action:p.action}))};
   }
 
   // --------------------------------------------------
@@ -974,7 +937,7 @@
   }
 
   // Advisory sizing only: this never edits the game's input or submits a bet.
-  function suggestedActionAmount(state,hand,draw,street,actions,advice) {
+  function suggestedActionAmount(state,hand,draw,street,actions,advice,equity,texture) {
     const action = advice[0];
     const stack = getStack(state);
     const call = Math.max(0,Number(actions.callAmount) || 0);
@@ -1004,19 +967,11 @@
       };
     }
 
-    const category = hand?.category ?? -1;
-    let fraction = 0.50;
-    if (category >= 7) fraction = 0.75;
-    else if (category >= 5) fraction = 0.70;
-    else if (category >= 3) fraction = 0.65;
-    else if (category === 2) fraction = 0.60;
-    else if (category === 1) fraction = 0.50;
-    else if (draw?.outs >= 12) fraction = 0.55;
-    else if (draw?.outs >= 8) fraction = 0.45;
-
-    const amount = call > 0
-      ? call + Math.max(call, state.pot * fraction)
-      : state.pot * fraction;
+    const category=hand?.category??-1,opponents=getActiveOpponents(state).length,eq=Number(equity?.equity);
+    let fraction=category>=7?0.78:category>=5?0.72:category>=3?0.62:category===2?0.52:category===1?0.38:draw?.outs>=12?0.48:draw?.outs>=8?0.38:0.30;
+    if(texture?.wetness>=3)fraction+=category>=2?0.12:-0.08;if(opponents>=3)fraction-=0.10;
+    if(Number.isFinite(eq)){if(eq>=0.78)fraction+=0.12;else if(eq>=0.62)fraction+=0.05;else if(eq<0.42)fraction-=0.12;}
+    fraction=Math.max(0.20,Math.min(0.90,fraction));const raisePart=Math.max(call*2,(state.pot+call)*fraction),amount=call>0?call+raisePart:state.pot*fraction;
     return {
       amount:Math.min(stack,Math.ceil(amount / 10) * 10),
       label:call > 0
@@ -1592,8 +1547,9 @@
     const equityDisplay = equity
       ? (equity.equity*100).toFixed(1)+'%'
       : 'Unavailable';
+    const texture = analyzeBoardTexture(board);
     const actionAmount = suggestedActionAmount(
-      state,hand,draw,street,actions,advice
+      state,hand,draw,street,actions,advice,equity,texture
     );
 
     const parsedHole = hole.map(parseCard).filter(Boolean);
@@ -1648,6 +1604,9 @@
 
       <div style="margin-bottom:6px">
         <b>Draw:</b> ${escapeHTML(draw.text)}
+      </div>
+      <div style="margin-bottom:6px">
+        <b>Board texture:</b> ${escapeHTML(texture.label)} · wetness ${texture.wetness}/5
       </div>
 
       ${sharedPair ? `
@@ -1759,9 +1718,9 @@
       ` : ''}
 
       <div style="font-size:10px;color:#e7bd79;margin-top:10px">
-        Equity is a Monte Carlo estimate against random opponent cards,
-        not known cards or opponent betting ranges. Suggested amounts are
-        estimates of total chips to commit, require verified pot/stack data,
+        Equity is a Monte Carlo estimate using action-weighted heuristic opponent ranges,
+        not known cards or verified player-specific ranges. Suggested amounts use board texture,
+        opponent count and estimated equity; they require verified pot/stack data,
         and are never entered automatically. No poker actions are clicked.
       </div>
 
