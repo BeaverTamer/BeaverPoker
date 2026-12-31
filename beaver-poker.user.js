@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.2
+// @version      0.9.3
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_092) return;
-  window.__RAZERS_POKER_ASSISTANT_092 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_093) return;
+  window.__RAZERS_POKER_ASSISTANT_093 = true;
 
-  const VERSION = '0.9.2';
+  const VERSION = '0.9.3';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -857,13 +857,63 @@
     return action;
   }
 
-  function opponentHandWeight(hole,board,action) {
-    const hand=board.length>=3?evaluateHand(hole,board):null;let strength=0.8;
-    if(hand){strength=([0.65,1.05,1.65,2.5,3.6,5,7,10,14][hand.category]||0.8)*(0.9+(hand.score?.[1]||0)/70);
-      const draw=analyzeDraw(hole,board);if(draw.outs>=12)strength*=1.45;else if(draw.outs>=8)strength*=1.25;
-    }else if(hole.length===2){const[a,b]=[...hole].sort((x,y)=>y.rank-x.rank);strength=a.rank===b.rank?2.2+a.rank/10:(a.rank===14?1.7:1)*(a.suit===b.suit?1.2:1)*(a.rank-b.rank<=2?1.12:1);}
-    if(action==='all-in')strength*=hand&&hand.category>=1?2.35:0.62;else if(action==='raise'||action==='bet')strength*=hand&&hand.category>=2?2:0.48;else if(action==='call')strength*=hand&&hand.category>=1?1.25:0.82;else if(action==='check')strength*=hand&&hand.category>=2?0.72:1.12;
-    return Math.max(0.05,strength);
+  function opponentHandWeight(hole,board,action,state,player) {
+    // A range-likelihood model, not a claim that an action reveals one hand.
+    // Keep plausible bluffs and draws in aggressive ranges, with likelihood
+    // adjusted for the street and the strength of the candidate holding.
+    const hand = board.length >= 3 ? evaluateHand(hole,board) : null;
+    const street = streetOf(board);
+    const draw = board.length >= 3 && board.length < 5
+      ? analyzeDraw(hole,board)
+      : {outs:0,flushOuts:0,straightOuts:0};
+
+    let strength = 0.75;
+    let made = 0;
+    if (hand) {
+      const categoryBase = [0.34,0.78,1.35,2.25,3.05,4.1,5.5,7.2,9.0];
+      const rank = hand.score?.[1] || 0;
+      made = categoryBase[hand.category] * (0.88 + rank/85);
+      strength = made;
+    } else if (hole.length === 2) {
+      const [a,b] = [...hole].sort((x,y) => y.rank-x.rank);
+      const pair = a.rank === b.rank;
+      const gap = a.rank-b.rank;
+      const highCard = a.rank >= 14 ? 1.65 : a.rank >= 13 ? 1.35 : a.rank >= 11 ? 1.12 : 0.82;
+      strength = pair
+        ? 1.45 + a.rank/8
+        : highCard * (a.suit === b.suit ? 1.22 : 1) *
+          (gap <= 1 ? 1.16 : gap === 2 ? 1.08 : gap >= 5 ? 0.78 : 1) *
+          (b.rank >= 10 ? 1.12 : 1);
+    }
+
+    const hasPairOrBetter = !!hand && hand.category >= 1;
+    const strongMade = !!hand && hand.category >= 2;
+    const drawOuts = draw.outs || 0;
+
+    if (action === 'all-in') {
+      const madeFactor = strongMade ? 3.0 : hasPairOrBetter ? 1.55 : 0.22;
+      const drawFactor = street === 'River' ? 0.12 :
+        drawOuts >= 12 ? 1.55 : drawOuts >= 8 ? 1.25 : 0.75;
+      strength *= Math.max(madeFactor,drawFactor);
+    } else if (action === 'raise' || action === 'bet') {
+      const madeFactor = strongMade ? (street === 'River' ? 3.1 : 2.35) :
+        hasPairOrBetter ? 1.35 : (street === 'River' ? 0.24 : 0.48);
+      const drawFactor = street === 'River' ? 0.10 :
+        drawOuts >= 12 ? (street === 'Flop' ? 1.85 : 1.55) :
+        drawOuts >= 8 ? 1.45 : 0.72;
+      strength *= Math.max(madeFactor,drawFactor);
+    } else if (action === 'call') {
+      const madeFactor = strongMade ? 1.7 : hasPairOrBetter ? 1.3 : 0.68;
+      const drawFactor = drawOuts >= 12 ? 1.55 : drawOuts >= 8 ? 1.35 : 0.72;
+      strength *= Math.max(madeFactor,drawFactor);
+    } else if (action === 'check') {
+      // A check can contain traps, showdown hands, and draws.
+      strength *= strongMade ? 1.18 : hasPairOrBetter ? 1.08 :
+        drawOuts >= 8 ? 1.16 : 0.92;
+    }
+
+    if (player?.allIn && action !== 'all-in') strength *= 1.35;
+    return Math.max(0.04,Math.min(30,strength));
   }
 
   // --------------------------------------------------
@@ -921,12 +971,26 @@
     const simulations=Math.min(EQUITY_SIMULATIONS,350);
     for(let sim=0;sim<simulations;sim++){
       const deck=shuffle(makeDeck(excluded)),opponentHands=[];let valid=true;
-      for(const profile of profiles){if(deck.length<2){valid=false;break;}let chosen=null,best=-1;
-        for(let sample=0;sample<8;sample++){const i=Math.floor(Math.random()*deck.length);let j=Math.floor(Math.random()*(deck.length-1));if(j>=i)j++;
-          const candidate=[deck[i],deck[j]],weight=opponentHandWeight(candidate,board,profile.action),score=Math.pow(Math.random(),1/Math.max(0.05,weight));
-          if(score>best){best=score;chosen=candidate;}}
-        if(!chosen){valid=false;break;}opponentHands.push(chosen);const keys=new Set(chosen.map(c=>c.rank+'-'+c.suit));
-        for(let i=deck.length-1;i>=0;i--)if(keys.has(deck[i].rank+'-'+deck[i].suit))deck.splice(i,1);
+      for(const profile of profiles){
+        if(deck.length<2){valid=false;break;}
+        let chosen=null,bestRace=Infinity;
+        // Exponential-race weighted sampling selects candidate hands with
+        // probability proportional to their action-conditioned likelihood.
+        for(let sample=0;sample<12;sample++){
+          const i=Math.floor(Math.random()*deck.length);
+          let j=Math.floor(Math.random()*(deck.length-1));
+          if(j>=i)j++;
+          const candidate=[deck[i],deck[j]];
+          const weight=opponentHandWeight(candidate,board,profile.action,state,profile.player);
+          const race=-Math.log(Math.max(1e-12,Math.random()))/weight;
+          if(race<bestRace){bestRace=race;chosen=candidate;}
+        }
+        if(!chosen){valid=false;break;}
+        opponentHands.push(chosen);
+        const keys=new Set(chosen.map(c=>c.rank+'-'+c.suit));
+        for(let i=deck.length-1;i>=0;i--){
+          if(keys.has(deck[i].rank+'-'+deck[i].suit))deck.splice(i,1);
+        }
       }
       if(!valid||deck.length<missingBoard)continue;const runout=[...board,...deck.slice(0,missingBoard)],hero=evaluateHand(hole,runout);if(!hero)continue;
       let bestScore=hero.score,winners=1,heroBest=true;
@@ -934,7 +998,7 @@
       if(heroBest){if(winners===1){wins++;shares++;}else{ties++;shares+=1/winners;}}completed++;
     }
     if(!completed)return null;
-    return{equity:shares/completed,outrightWinRate:wins/completed,tieRate:ties/completed,opponents:opponents.length,simulations:completed,model:'Action-weighted opponent range heuristic',profiles:profiles.map(p=>({name:p.player.name,action:p.action}))};
+    return{equity:shares/completed,outrightWinRate:wins/completed,tieRate:ties/completed,opponents:opponents.length,simulations:completed,model:'Street-aware weighted opponent range sampling',profiles:profiles.map(p=>({name:p.player.name,action:p.action}))};
   }
 
   // --------------------------------------------------
@@ -1465,8 +1529,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound092) {
-        panel.__razersPokerUpdateClickBound092 = true;
+      if (!panel.__razersPokerUpdateClickBound093) {
+        panel.__razersPokerUpdateClickBound093 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1509,7 +1573,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound092 = true;
+    panel.__razersPokerUpdateClickBound093 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
