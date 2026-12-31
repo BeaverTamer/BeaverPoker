@@ -326,15 +326,16 @@
       .filter(Boolean);
 
     const callButton = labels.find(x =>
-      /^CALL\s+\$?[\d,.]+[KMB]?\b/.test(x)
+      /^CALL(?:\s+ALL[\s-]?IN)?\s+\$?[\d,.]+[KMB]?\b/.test(x)
     );
 
     const raiseButton = labels.find(x => /^RAISE(?:\s|$)/.test(x));
+    const allInButton = labels.find(x => /\bALL[\s-]?IN\b/.test(x));
     const checkButton = labels.find(x => /^CHECK(?:\s|$)/.test(x));
     const foldButton = labels.find(x => /^FOLD(?:\s|$)/.test(x));
 
     const callMatch = callButton?.match(
-      /^CALL\s+(\$?[\d,.]+[KMB]?)/
+      /^CALL(?:\s+ALL[\s-]?IN)?\s+(\$?[\d,.]+[KMB]?)/
     );
 
     const input = root.querySelector(
@@ -351,10 +352,10 @@
       raiseTarget:input ? money(input.value) : null,
       hasCall:!!callButton,
       hasCheck:!!checkButton,
-      hasRaise:!!raiseButton,
+      hasRaise:!!raiseButton || !!allInButton,
       hasFold:!!foldButton,
       callButton:callButton || null,
-      raiseButton:raiseButton || null,
+      raiseButton:raiseButton || allInButton || null,
       checkButton:checkButton || null,
       foldButton:foldButton || null,
       controlsVisible:visible.length > 0
@@ -924,15 +925,16 @@
       .filter(Boolean);
 
     const callButton = labels.find(x =>
-      /^CALL\s+\$?[\d,.]+[KMB]?\b/.test(x)
+      /^CALL(?:\s+ALL[\s-]?IN)?\s+\$?[\d,.]+[KMB]?\b/.test(x)
     );
 
     const checkButton = labels.find(x => /^CHECK(?:\s|$)/.test(x));
     const raiseButton = labels.find(x => /^RAISE(?:\s|$)/.test(x));
+    const allInButton = labels.find(x => /\bALL[\s-]?IN\b/.test(x));
     const foldButton = labels.find(x => /^FOLD(?:\s|$)/.test(x));
 
     const match = callButton?.match(
-      /^CALL\s+(\$?[\d,.]+[KMB]?)/
+      /^CALL(?:\s+ALL[\s-]?IN)?\s+(\$?[\d,.]+[KMB]?)/
     );
 
     const domCall = match ? money(match[1]) : null;
@@ -951,8 +953,8 @@
     const hasCheck = !!checkButton ||
       readerActions.some(x => /^CHECK(?:\s|$)/.test(x));
 
-    const hasRaise = !!raiseButton ||
-      readerActions.some(x => /^RAISE(?:\s|$)/.test(x));
+    const hasRaise = !!raiseButton || !!allInButton ||
+      readerActions.some(x => /^RAISE(?:\s|$)/.test(x) || /\bALL[\s-]?IN\b/.test(x));
 
     const hasFold = !!foldButton ||
       readerActions.some(x => /^FOLD(?:\s|$)/.test(x));
@@ -963,7 +965,7 @@
       available:[
         callButton || (hasCall ? 'Call' : null),
         checkButton || (hasCheck ? 'Check' : null),
-        raiseButton || (hasRaise ? 'Raise' : null),
+        raiseButton || allInButton || (hasRaise ? 'Raise' : null),
         foldButton || (hasFold ? 'Fold' : null)
       ].filter(Boolean)
     };
