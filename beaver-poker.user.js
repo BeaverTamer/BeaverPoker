@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.7.6
+// @version      0.7.7
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_076) return;
-  window.__RAZERS_POKER_ASSISTANT_076 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_077) return;
+  window.__RAZERS_POKER_ASSISTANT_077 = true;
 
-  const VERSION = '0.7.6';
+  const VERSION = '0.7.7';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -123,7 +123,7 @@
       if (!/^\d+(?:\.\d+){1,3}$/.test(version)) throw new Error('Worker returned an invalid Poker version.');
       latestWorkerVersion = version;
       updateStatus = compareVersions(version,VERSION) > 0
-        ? 'Update v' + version + ' available.'
+        ? 'Update v' + version + ' available. Click Update to download.'
         : 'Up to date (v' + VERSION + ').';
       return version;
     } catch (error) {
@@ -151,12 +151,16 @@
   }
 
   async function handleUpdateButtonClick() {
+    // Open the installer only from a direct click. Browsers can block
+    // window.open() when it happens after an awaited network request.
     if (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION) > 0) {
       openWorkerScriptInstaller();
       return;
     }
-    const version = await checkWorkerScriptUpdate(true);
-    if (version && compareVersions(version,VERSION) > 0) openWorkerScriptInstaller();
+
+    // First click checks the Worker and updates the button/status. If a newer
+    // version exists, the user clicks the newly-labelled Update button again.
+    await checkWorkerScriptUpdate(true);
   }
 
   // --------------------------------------------------
