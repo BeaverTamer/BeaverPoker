@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.8
+// @version      0.8.9
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_088) return;
-  window.__RAZERS_POKER_ASSISTANT_088 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_089) return;
+  window.__RAZERS_POKER_ASSISTANT_089 = true;
 
-  const VERSION = '0.8.8';
+  const VERSION = '0.8.9';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1465,8 +1465,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound) {
-        panel.__razersPokerUpdateClickBound = true;
+      if (!panel.__razersPokerUpdateClickBound089) {
+        panel.__razersPokerUpdateClickBound089 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1509,7 +1509,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound = true;
+    panel.__razersPokerUpdateClickBound089 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
