@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.8.0
+// @version      0.8.1
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -14,10 +14,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_080) return;
-  window.__RAZERS_POKER_ASSISTANT_080 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_081) return;
+  window.__RAZERS_POKER_ASSISTANT_081 = true;
 
-  const VERSION = '0.8.0';
+  const VERSION = '0.8.1';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1394,9 +1394,14 @@
       position:fixed;
       right:18px;
       top:180px;
-      width:340px;
-      max-height:72vh;
+      width:310px;
+      min-width:280px;
+      min-height:220px;
+      max-width:90vw;
+      max-height:85vh;
+      resize:both;
       overflow:auto;
+      box-sizing:border-box;
       z-index:999999;
       background:#15191f;
       color:#f2f4f7;
@@ -1662,7 +1667,7 @@
         <b>Draw:</b> ${escapeHTML(draw.text)}
       </div>
       <div style="margin-bottom:6px">
-        <b>Board texture:</b> ${escapeHTML(texture.label)} · wetness ${texture.wetness}/5
+        <b>Board texture:</b> ${escapeHTML(texture.label)} · <span title="Wetness estimates how many straight and flush draws the community cards create. Higher values mean more possible draws and a more dangerous board; it is a heuristic, not a probability.">wetness ${texture.wetness}/5 ⓘ</span>
       </div>
 
       ${sharedPair ? `
@@ -1711,13 +1716,11 @@
         </div>
 
         <div style="background:#202831;padding:7px;border-radius:6px">
-          <div style="font-size:10px;color:#9eacba">ESTIMATED EQUITY</div>
+          <div title="Monte Carlo estimate of your chance to win or tie at showdown. It uses action-weighted heuristic opponent ranges, not known cards or verified player-specific ranges." style="font-size:10px;color:#9eacba;cursor:help">ESTIMATED EQUITY ⓘ</div>
           <b style="color:${equity ? '#9ed2a8' : '#e7bd79'}">
             ${escapeHTML(equityDisplay)}
           </b>
-          <div style="font-size:10px;color:#9eacba">
-            ${equity ? 'vs '+equity.opponents+' random opponents' : 'Not available'}
-          </div>
+
         </div>
 
         <div style="background:#202831;padding:7px;border-radius:6px">
@@ -1773,12 +1776,6 @@
         </div>
       ` : ''}
 
-      <div style="font-size:10px;color:#e7bd79;margin-top:10px">
-        Equity is a Monte Carlo estimate using action-weighted heuristic opponent ranges,
-        not known cards or verified player-specific ranges. Suggested amounts use board texture,
-        opponent count and estimated equity; they require verified pot/stack data,
-        and are never entered automatically. No poker actions are clicked.
-      </div>
 
       <details id="razers-poker-settings" style="margin-top:10px" ${settingsOpen ? 'open' : ''}>
         <summary style="padding:7px;cursor:pointer;background:#202831;color:#aab4c0;border:1px solid #46515e;border-radius:6px">
