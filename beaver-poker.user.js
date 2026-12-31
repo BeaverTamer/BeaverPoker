@@ -15,7 +15,7 @@
   'use strict';
 
   if (window.__RAZERS_POKER_ASSISTANT_068) return;
-  window.__RAZERS_POKER_ASSISTANT_067 = true;
+  window.__RAZERS_POKER_ASSISTANT_068 = true;
 
   const VERSION = '0.6.8';
   const SELF_ID = '4447419';
