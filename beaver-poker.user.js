@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.0
+// @version      0.9.1
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_090) return;
-  window.__RAZERS_POKER_ASSISTANT_089 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_091) return;
+  window.__RAZERS_POKER_ASSISTANT_091 = true;
 
-  const VERSION = '0.9.0';
+  const VERSION = '0.9.1';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1465,8 +1465,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound089) {
-        panel.__razersPokerUpdateClickBound089 = true;
+      if (!panel.__razersPokerUpdateClickBound091) {
+        panel.__razersPokerUpdateClickBound091 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1509,7 +1509,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound089 = true;
+    panel.__razersPokerUpdateClickBound091 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1587,7 +1587,24 @@
     });
   }
 
+  function isPokerPage() {
+    return location.pathname === '/page.php' &&
+      new URLSearchParams(location.search).get('sid') === 'holdem';
+  }
+
   function render() {
+    // The advisor is only relevant on Torn's Hold'em page. Keep it hidden
+    // everywhere else instead of showing a permanent "Waiting for a table".
+    const onPokerPage = isPokerPage();
+    panel.style.display = onPokerPage ? '' : 'none';
+    if (!onPokerPage) {
+      latestState = null;
+      if (observer) observer.disconnect();
+      observer = null;
+      lastRoot = null;
+      return;
+    }
+
     const existingSettings = panel.querySelector('#razers-poker-settings');
     if (existingSettings) settingsOpen = existingSettings.open;
 
