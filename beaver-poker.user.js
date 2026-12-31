@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.6.9
+// @version      0.7.0
 // @updateURL    https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @downloadURL https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
@@ -14,15 +14,16 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_069) return;
-  window.__RAZERS_POKER_ASSISTANT_069 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_070) return;
+  window.__RAZERS_POKER_ASSISTANT_070 = true;
 
-  const VERSION = '0.6.9';
+  const VERSION = '0.7.0';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
   const PANEL_ID = 'razers-poker-assistant';
   const EQUITY_SIMULATIONS = 500;
+  const SCRIPT_INSTALL_URL = 'https://raw.githubusercontent.com/BeaverTamer/BeaverPoker/main/beaver-poker.user.js';
 
   const RANKS = {
     '2':2,'3':3,'4':4,'5':5,'6':6,'7':7,'8':8,
@@ -1608,10 +1609,18 @@
       </div>
 
       <div style="display:flex;gap:6px;margin-top:8px">
+        <button id="razers-poker-update"
+          style="flex:1;padding:7px;cursor:pointer;background:#234b35;
+          color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold">
+          Install / Update
+        </button>
         <button id="razers-poker-copy"
-          style="flex:1;padding:6px;cursor:pointer">
+          style="flex:1;padding:7px;cursor:pointer">
           Copy diagnostics
         </button>
+      </div>
+      <div style="font-size:10px;color:#9eacba;margin-top:5px">
+        Opens the current GitHub script in Tampermonkey. Confirm the update in the Tampermonkey prompt.
       </div>
     `;
 
@@ -1620,6 +1629,12 @@
         detailsOpen = !detailsOpen;
         lastSignature = '';
         render();
+      });
+
+    panel.querySelector('#razers-poker-update')
+      ?.addEventListener('click',() => {
+        const installUrl = SCRIPT_INSTALL_URL + '?update=' + Date.now();
+        window.open(installUrl,'_blank');
       });
 
     panel.querySelector('#razers-poker-copy')
