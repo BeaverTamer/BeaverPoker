@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.8
+// @version      0.10.9
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0108) return;
-  window.__RAZERS_POKER_ASSISTANT_0108 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0109) return;
+  window.__RAZERS_POKER_ASSISTANT_0109 = true;
 
-  const VERSION = '0.10.8';
+  const VERSION = '0.10.9';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1756,8 +1756,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0108) {
-        panel.__razersPokerUpdateClickBound0108 = true;
+      if (!panel.__razersPokerUpdateClickBound0109) {
+        panel.__razersPokerUpdateClickBound0109 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1798,7 +1798,7 @@
     const mobileStyle = document.createElement('style');
     mobileStyle.id = 'razers-poker-mobile-style';
     mobileStyle.textContent = `
-      @media (max-width: 900px) {
+      @media (max-width: 900px) {\n        #razers-poker-assistant [data-mobile-keep="amount"], #razers-poker-assistant [data-mobile-keep="grid"] { order:1; }\n        #razers-poker-assistant [data-mobile-keep="recommendation"] { order:2; }\n        #razers-poker-assistant [data-mobile-bottom-info] { order:4; }
         #razers-poker-assistant { left:6px!important; right:6px!important; top:auto!important; bottom:6px!important; width:auto!important; min-width:0!important; min-height:0!important; max-width:none!important; max-height:34vh!important; resize:none!important; padding:8px!important; border-radius:9px!important; font-size:12px!important; line-height:1.35!important; overflow:auto!important; }
         #razers-poker-assistant[data-mobile-expanded="1"] { max-height:72vh!important; }
         #razers-poker-assistant [data-mobile-keep] { display:block!important; }
@@ -1807,7 +1807,7 @@
         #razers-poker-assistant[data-mobile-expanded="1"] [data-mobile-extra] { display:block!important; }
         #razers-poker-assistant [data-razer-drag-handle] { margin:-2px -2px 4px!important; padding:2px!important; }
         #razers-poker-assistant [data-mobile-toggle] { display:inline-flex; align-items:center; justify-content:center; min-height:32px; padding:4px 10px; border:1px solid #56616f; border-radius:6px; background:#303d4a; color:#fff; font-weight:bold; font-size:12px; }
-        #razers-poker-assistant [data-mobile-keep="recommendation"] { padding:7px!important; margin-bottom:6px!important; }
+        #razers-poker-assistant [data-mobile-keep="amount"] { padding:5px!important; margin:3px 0!important; }\n        #razers-poker-assistant [data-mobile-keep="amount"] > div:nth-child(2) { font-size:17px!important; line-height:1.15!important; }\n        #razers-poker-assistant [data-mobile-keep="amount"] > div:nth-child(3) { font-size:9px!important; }\n        #razers-poker-assistant [data-mobile-keep="grid"] { gap:3px!important; margin:4px 0 6px!important; }\n        #razers-poker-assistant [data-mobile-keep="grid"] > div { padding:4px!important; font-size:11px!important; }\n        #razers-poker-assistant [data-mobile-keep="grid"] > div > div { font-size:9px!important; }\n        #razers-poker-assistant [data-mobile-keep="recommendation"] { padding:6px!important; margin-bottom:5px!important; font-size:11px!important; }\n        #razers-poker-assistant [data-mobile-keep="recommendation"] > div:nth-child(2) { font-size:18px!important; }\n        #razers-poker-assistant [data-mobile-keep="recommendation"] > div:last-child { font-size:9px!important; }\n        #razers-poker-assistant [data-mobile-bottom-info] { font-size:9px!important; line-height:1.25!important; }\n        #razers-poker-assistant [data-mobile-keep="recommendation"] { padding:7px!important; margin-bottom:6px!important; }
         #razers-poker-assistant [data-mobile-keep="amount"] { padding:6px!important; margin:5px 0!important; }
         #razers-poker-assistant [data-mobile-keep="grid"] { gap:4px!important; margin:5px 0!important; }
         #razers-poker-assistant [data-mobile-keep="grid"] > div { padding:5px!important; min-width:0; overflow-wrap:anywhere; }
@@ -1821,7 +1821,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0108 = true;
+    panel.__razersPokerUpdateClickBound0109 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -2095,54 +2095,6 @@
         <span style="display:flex;align-items:center;gap:7px"><button type="button" data-mobile-toggle aria-expanded="false">More</button><span style="font-size:11px;color:#8da6bd">v${VERSION}</span></span>
       </div>
 
-      <div data-mobile-extra style="font-size:10px;color:#8fa7b8;margin:0 0 5px">
-        Opponent database: ${escapeHTML(opponentDatabaseSummary())}
-      </div>
-
-      <div data-mobile-extra style="color:#9eacba;margin:5px 0 10px">
-        ${escapeHTML(street)} · ${active} active opponents · ${folded} folded
-      </div>
-
-      <div data-mobile-keep="recommendation" style="background:#263746;border-radius:7px;padding:10px;margin-bottom:10px">
-        <div style="font-size:11px;color:#a9c6df">RECOMMENDATION</div>
-        <div style="font-size:23px;font-weight:bold;margin:3px 0;color:${actionColor}">
-          ${escapeHTML(advice[0])}
-        </div>
-        ${escapeHTML(advice[1])}
-        <div style="font-size:11px;color:#e7bd79;margin-top:5px">
-          Confidence: ${escapeHTML(advice[2])}
-        </div>
-      </div>
-
-      <div data-mobile-extra style="margin-bottom:8px">
-        <b>YOUR BEST HAND</b><br>
-        <span style="font-size:16px;color:#9ed2a8">
-          ${escapeHTML(bestHandDisplay)}
-        </span>
-      </div>
-
-      <div data-mobile-extra style="margin-bottom:6px">
-        <b>Your cards:</b> ${escapeHTML(hole.join(' · ') || 'Not detected')}
-      </div>
-
-      <div data-mobile-extra style="margin-bottom:6px">
-        <b>Board:</b> ${escapeHTML(board.join(' · ') || 'Not dealt')}
-      </div>
-
-      <div data-mobile-extra style="margin-bottom:6px">
-        <b>Draw:</b> ${escapeHTML(draw.text)}
-      </div>
-      <div data-mobile-extra style="margin-bottom:6px">
-        <b>Board texture:</b> ${escapeHTML(texture.label)} · <span title="Wetness estimates how many straight and flush draws the community cards create. Higher values mean more possible draws and a more dangerous board; it is a heuristic, not a probability.">wetness ${texture.wetness}/5 ⓘ</span>
-      </div>
-
-      ${sharedPair ? `
-        <div style="background:#34302a;padding:7px;border-radius:6px;margin:7px 0">
-          <b style="color:#e7bd79">SHARED BOARD PAIR</b><br>
-          Everyone has at least a pair of ${NAMES[sharedPair.rank]}s.
-          Your private cards contribute kickers, not the pair.
-        </div>
-      ` : ''}
 
       <div data-mobile-keep="amount" style="background:#202831;padding:9px;border-radius:6px;margin:8px 0">
         <div style="font-size:10px;color:#a9c6df">SUGGESTED ACTION AMOUNT</div>
@@ -2197,9 +2149,47 @@
         </div>
       </div>
 
-      <div data-mobile-extra style="margin-bottom:7px">
-        <b>Available actions:</b><br>
-        ${escapeHTML(actions.available.join(' · ') || 'Not detected')}
+
+
+      <div data-mobile-keep="recommendation" style="background:#263746;border-radius:7px;padding:8px;margin-bottom:7px">
+        <div style="font-size:11px;color:#a9c6df">RECOMMENDATION</div>
+        <div style="font-size:20px;font-weight:bold;margin:1px 0;color:${actionColor}">
+          ${escapeHTML(advice[0])}
+        </div>
+        ${escapeHTML(advice[1])}
+        <div style="font-size:10px;color:#e7bd79;margin-top:3px">
+          Confidence: ${escapeHTML(advice[2])}
+        </div>
+      </div>
+
+      <div data-mobile-extra style="margin-bottom:8px">
+        <b>YOUR BEST HAND</b><br>
+        <span style="font-size:16px;color:#9ed2a8">
+          ${escapeHTML(bestHandDisplay)}
+        </span>
+      </div>
+
+
+      <div data-mobile-extra style="margin-bottom:6px">
+        <b>Draw:</b> ${escapeHTML(draw.text)}
+      </div>
+      <div data-mobile-extra style="margin-bottom:6px">
+        <b>Board texture:</b> ${escapeHTML(texture.label)} · <span title="Wetness estimates how many straight and flush draws the community cards create. Higher values mean more possible draws and a more dangerous board; it is a heuristic, not a probability.">wetness ${texture.wetness}/5 ⓘ</span>
+      </div>
+
+      ${sharedPair ? `
+        <div style="background:#34302a;padding:7px;border-radius:6px;margin:7px 0">
+          <b style="color:#e7bd79">SHARED BOARD PAIR</b><br>
+          Everyone has at least a pair of ${NAMES[sharedPair.rank]}s.
+          Your private cards contribute kickers, not the pair.
+        </div>
+      ` : ''}
+
+      <div data-mobile-extra data-mobile-bottom-info style="font-size:10px;color:#9eacba;border-top:1px solid #46515e;padding-top:6px;margin-top:7px">
+        <div>Opponent database: ${escapeHTML(opponentDatabaseSummary())}</div>
+        <div style="margin-top:3px">${escapeHTML(street)} · ${active} active opponents · ${folded} folded</div>
+        <div style="margin-top:3px"><b>Cards:</b> ${escapeHTML(hole.join(' · ') || 'Not detected')} · <b>Board:</b> ${escapeHTML(board.join(' · ') || 'Not dealt')}</div>
+        <div style="margin-top:3px"><b>Available:</b> ${escapeHTML(actions.available.join(' · ') || 'Not detected')}</div>
       </div>
 
       <details data-mobile-extra id="razers-poker-settings" style="margin-top:10px" ${settingsOpen ? 'open' : ''}>
