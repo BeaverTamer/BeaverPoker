@@ -217,3 +217,40 @@ test('opponent range weights remain positive and finite', () => {
   assert.ok(Number.isFinite(strong) && strong > 0);
   assert.ok(Number.isFinite(bluff) && bluff > 0);
 });
+
+
+test('hand logger records complete history and deduplicated decision snapshots', () => {
+  const { engine } = loadEngine();
+  const base = {
+    gameId: 'hand-log-001', street: 'flop', history: 'Game hand-log-001 started\\nThe flop\\nAlice bet $500',
+    self: { id: '4447419', name: 'BeaverTamer', cards: ['Ace of hearts', 'King of hearts'], stack: 9500 },
+    opponents: [{ id: '123', name: 'Alice', stack: 9000, position: 'button', roleOrAction: 'bet $500' }],
+    community: { cards: ['Queen of hearts', '10 of hearts', '2 of clubs'] },
+    pot: 1000, potVerified: true, turn: { status: 'YOUR TURN', source: 'test' },
+    actions: { available: ['CALL $500', 'RAISE'], callAmount: 500, raiseTarget: 1500 }
+  };
+  const decision = { recommendation: { action: 'CALL', reason: 'Good draw', confidence: 'Medium' }, potOdds: 0.25, equity: { equity: 0.42, confidenceLow: 0.39, confidenceHigh: 0.45, simulations: 900, model: 'test' }, handDescription: 'Flush draw' };
+  assert.equal(engine.recordHandSnapshot(base, decision), true);
+  assert.equal(engine.recordHandSnapshot(base, decision), true);
+  let details = engine.handLogDetails();
+  assert.equal(details.hands, 1);
+  assert.equal(details.snapshots, 1, 'unchanged observations should not duplicate');
+
+  const next = { ...base, history: base.history + '\\nThe turn\\nAlice checked', street: 'turn', community: { cards: [...base.community.cards, '3 of spades'] } };
+  engine.recordHandSnapshot(next, { ...decision, recommendation: { action: 'RAISE', reason: 'Improved equity', confidence: 'High' } });
+  details = engine.handLogDetails();
+  assert.equal(details.hands, 1, 'the same game ID updates one hand record');
+  assert.equal(details.snapshots, 2);
+
+  const stored = engine.loadHandLogDatabase();
+  assert.equal(stored.hands[0].history, next.history);
+  assert.deepEqual(Array.from(stored.hands[0].snapshots[0].holeCards), base.self.cards);
+  assert.equal(stored.hands[0].snapshots[0].recommendation.action, 'CALL');
+  assert.equal(stored.hands[0].snapshots[1].recommendation.action, 'RAISE');
+});
+
+test('hand logger ignores states without a game ID', () => {
+  const { engine } = loadEngine();
+  assert.equal(engine.recordHandSnapshot({ history: 'no active game' }, {}), false);
+  assert.equal(engine.handLogDetails().hands, 0);
+});
