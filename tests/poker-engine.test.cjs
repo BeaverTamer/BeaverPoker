@@ -129,6 +129,40 @@ test('all-in opponents are detected from live status and hand history', () => {
   assert.deepEqual(Array.from(allIns, player => player.name), ['Alice', 'Carol']);
 });
 
+test('opponent action matching uses exact player names', () => {
+  const { engine } = loadEngine();
+  const state = {
+    history: 'The flop\\nJoanne went all-in $5,000',
+    opponents: [
+      { name: 'Ann', allIn: false, roleOrAction: 'Thinking' },
+      { name: 'Joanne', allIn: false, roleOrAction: 'Thinking' }
+    ]
+  };
+  assert.equal(engine.inferOpponentAction(state.opponents[0], state), 'unknown');
+  assert.equal(engine.inferOpponentAction(state.opponents[1], state), 'all-in');
+});
+
+test('all-in spot never falls through to an ordinary raise when price or controls are unverified', () => {
+  const { engine } = loadEngine();
+  const state = {
+    history: 'Game current started\\nThe flop\\nAlice went all-in $5,000',
+    self: { stack: 10000, cards: ['Ace of hearts', 'King of hearts'] },
+    opponents: [{ name: 'Alice', allIn: false, roleOrAction: 'Thinking', folded: false }],
+    community: { cards: ['10 of hearts', '2 of hearts', 'King of clubs'] },
+    pot: 5000,
+    potVerified: false,
+    lateJoiners: []
+  };
+  const result = engine.advise(
+    state, { category: 1, score: [1, 13, 14] },
+    { outs: 0 }, 'Flop',
+    { callAmount: 1000, hasCall: false, hasRaise: true, hasFold: true, hasCheck: false },
+    null, false, null
+  );
+  assert.equal(result[0], 'WAIT');
+  assert.match(result[1], /ordinary raise heuristics are disabled/i);
+});
+
 test('opponent observations are stored once per history event', () => {
   const { engine } = loadEngine();
   const state = {
