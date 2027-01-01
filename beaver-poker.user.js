@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.3
+// @version      0.10.4
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0103) return;
-  window.__RAZERS_POKER_ASSISTANT_0103 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0104) return;
+  window.__RAZERS_POKER_ASSISTANT_0104 = true;
 
-  const VERSION = '0.10.3';
+  const VERSION = '0.10.4';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1711,8 +1711,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0103) {
-        panel.__razersPokerUpdateClickBound0103 = true;
+      if (!panel.__razersPokerUpdateClickBound0104) {
+        panel.__razersPokerUpdateClickBound0104 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1749,13 +1749,34 @@
       box-shadow:0 4px 18px #0008;
     `;
 
+    // Mobile layout: compact bottom panel by default, expandable on demand.
+    const mobileStyle = document.createElement('style');
+    mobileStyle.id = 'razers-poker-mobile-style';
+    mobileStyle.textContent = `
+      @media (max-width: 600px) {
+        #razers-poker-assistant { left:6px!important; right:6px!important; top:auto!important; bottom:6px!important; width:auto!important; min-width:0!important; min-height:0!important; max-width:none!important; max-height:38vh!important; resize:none!important; padding:8px!important; border-radius:9px!important; font-size:12px!important; line-height:1.35!important; overflow:auto!important; }
+        #razers-poker-assistant[data-mobile-expanded="1"] { max-height:72vh!important; }
+        #razers-poker-assistant [data-mobile-keep] { display:block!important; }
+        #razers-poker-assistant [data-mobile-keep="grid"] { display:grid!important; }
+        #razers-poker-assistant [data-mobile-extra] { display:none!important; }
+        #razers-poker-assistant[data-mobile-expanded="1"] [data-mobile-extra] { display:block!important; }
+        #razers-poker-assistant [data-razer-drag-handle] { margin:-2px -2px 4px!important; padding:2px!important; }
+        #razers-poker-assistant [data-mobile-toggle] { display:inline-flex; align-items:center; justify-content:center; min-height:32px; padding:4px 10px; border:1px solid #56616f; border-radius:6px; background:#303d4a; color:#fff; font-weight:bold; font-size:12px; }
+        #razers-poker-assistant [data-mobile-keep="recommendation"] { padding:7px!important; margin-bottom:6px!important; }
+        #razers-poker-assistant [data-mobile-keep="amount"] { padding:6px!important; margin:5px 0!important; }
+        #razers-poker-assistant [data-mobile-keep="grid"] { gap:4px!important; margin:5px 0!important; }
+        #razers-poker-assistant [data-mobile-keep="grid"] > div { padding:5px!important; min-width:0; overflow-wrap:anywhere; }
+      }
+    `;
+    if (!document.getElementById(mobileStyle.id)) document.head.appendChild(mobileStyle);
+
     // Drag the panel by its title bar without interfering with its controls.
     let dragState = null;
 
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0103 = true;
+    panel.__razersPokerUpdateClickBound0104 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1990,24 +2011,24 @@
       : state.turn.status;
 
     panel.innerHTML = `
-      <div data-razer-drag-handle
+      <div data-razer-drag-handle data-mobile-keep
            title="Drag to move the poker assistant"
            style="display:flex;justify-content:space-between;align-items:center;
                   cursor:grab;user-select:none;touch-action:none;
                   margin:-3px -3px 4px;padding:3px">
-        <b style="font-size:15px">♠ Beaver Poker <span style="font-size:10px;color:#8da6bd">↕ MOVE</span></b>
-        <span style="font-size:11px;color:#8da6bd">v${VERSION}</span>
+        <b style="font-size:15px">♠ Beaver Poker <span style="font-size:10px;color:#8da6bd">↕</span></b>
+        <span style="display:flex;align-items:center;gap:7px"><button type="button" data-mobile-toggle aria-expanded="false">More</button><span style="font-size:11px;color:#8da6bd">v${VERSION}</span></span>
       </div>
 
-      <div style="font-size:10px;color:#8fa7b8;margin:0 0 5px">
+      <div data-mobile-extra style="font-size:10px;color:#8fa7b8;margin:0 0 5px">
         Opponent database: ${escapeHTML(opponentDatabaseSummary())}
       </div>
 
-      <div style="color:#9eacba;margin:5px 0 10px">
+      <div data-mobile-extra style="color:#9eacba;margin:5px 0 10px">
         ${escapeHTML(street)} · ${active} active opponents · ${folded} folded
       </div>
 
-      <div style="background:#263746;border-radius:7px;padding:10px;margin-bottom:10px">
+      <div data-mobile-keep="recommendation" style="background:#263746;border-radius:7px;padding:10px;margin-bottom:10px">
         <div style="font-size:11px;color:#a9c6df">RECOMMENDATION</div>
         <div style="font-size:23px;font-weight:bold;margin:3px 0;color:${actionColor}">
           ${escapeHTML(advice[0])}
@@ -2018,25 +2039,25 @@
         </div>
       </div>
 
-      <div style="margin-bottom:8px">
+      <div data-mobile-extra style="margin-bottom:8px">
         <b>YOUR BEST HAND</b><br>
         <span style="font-size:16px;color:#9ed2a8">
           ${escapeHTML(bestHandDisplay)}
         </span>
       </div>
 
-      <div style="margin-bottom:6px">
+      <div data-mobile-extra style="margin-bottom:6px">
         <b>Your cards:</b> ${escapeHTML(hole.join(' · ') || 'Not detected')}
       </div>
 
-      <div style="margin-bottom:6px">
+      <div data-mobile-extra style="margin-bottom:6px">
         <b>Board:</b> ${escapeHTML(board.join(' · ') || 'Not dealt')}
       </div>
 
-      <div style="margin-bottom:6px">
+      <div data-mobile-extra style="margin-bottom:6px">
         <b>Draw:</b> ${escapeHTML(draw.text)}
       </div>
-      <div style="margin-bottom:6px">
+      <div data-mobile-extra style="margin-bottom:6px">
         <b>Board texture:</b> ${escapeHTML(texture.label)} · <span title="Wetness estimates how many straight and flush draws the community cards create. Higher values mean more possible draws and a more dangerous board; it is a heuristic, not a probability.">wetness ${texture.wetness}/5 ⓘ</span>
       </div>
 
@@ -2048,7 +2069,7 @@
         </div>
       ` : ''}
 
-      <div style="background:#202831;padding:9px;border-radius:6px;margin:8px 0">
+      <div data-mobile-keep="amount" style="background:#202831;padding:9px;border-radius:6px;margin:8px 0">
         <div style="font-size:10px;color:#a9c6df">SUGGESTED ACTION AMOUNT</div>
         <div style="font-size:20px;font-weight:bold;color:#9ed2a8;margin-top:2px">
           ${escapeHTML(formatMoneyAmount(actionAmount.amount))}
@@ -2056,7 +2077,7 @@
         <div style="font-size:10px;color:#aab4c0">${escapeHTML(actionAmount.label)}</div>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0">
+      <div data-mobile-keep="grid" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0">
         <div style="background:#202831;padding:7px;border-radius:6px">
           <div style="font-size:10px;color:#9eacba">YOUR STACK</div>
           <b>${
@@ -2101,12 +2122,12 @@
         </div>
       </div>
 
-      <div style="margin-bottom:7px">
+      <div data-mobile-extra style="margin-bottom:7px">
         <b>Available actions:</b><br>
         ${escapeHTML(actions.available.join(' · ') || 'Not detected')}
       </div>
 
-      <details id="razers-poker-settings" style="margin-top:10px" ${settingsOpen ? 'open' : ''}>
+      <details data-mobile-extra id="razers-poker-settings" style="margin-top:10px" ${settingsOpen ? 'open' : ''}>
         <summary style="padding:7px;cursor:pointer;background:#202831;color:#aab4c0;border:1px solid #46515e;border-radius:6px">
           Access &amp; update settings
         </summary>
@@ -2149,7 +2170,7 @@
       </div> 
       </details>
 
-      <button id="razers-poker-details"
+      <button data-mobile-extra id="razers-poker-details"
         style="width:100%;padding:7px;margin-top:5px;cursor:pointer;
         background:#303d4a;color:#fff;border:1px solid #56616f;border-radius:5px">
         ${detailsOpen ? 'Hide table details ▼' : 'Show table details ▶'}
@@ -2190,6 +2211,20 @@
       ` : ''}
 
     `;
+
+    const mobileToggle = panel.querySelector('[data-mobile-toggle]');
+    if (mobileToggle) {
+      const expanded = panel.dataset.mobileExpanded === '1';
+      mobileToggle.textContent = expanded ? 'Less' : 'More';
+      mobileToggle.setAttribute('aria-expanded',String(expanded));
+      mobileToggle.addEventListener('click',event => {
+        event.preventDefault(); event.stopPropagation();
+        const next = panel.dataset.mobileExpanded !== '1';
+        panel.dataset.mobileExpanded = next ? '1' : '0';
+        mobileToggle.textContent = next ? 'Less' : 'More';
+        mobileToggle.setAttribute('aria-expanded',String(next));
+      });
+    }
 
     panel.querySelector('#razers-poker-details')
       ?.addEventListener('click',() => {
