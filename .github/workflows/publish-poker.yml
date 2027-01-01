@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'beaver-poker.user.js'
+      - 'tests/**'
       - '.github/workflows/publish-poker.yml'
   workflow_dispatch:
 
@@ -25,6 +26,9 @@ jobs:
     steps:
       - name: Check out Poker source
         uses: actions/checkout@v4
+
+      - name: Run poker engine regression tests
+        run: node --test tests/*.test.cjs
 
       - name: Validate release versions
         shell: bash
