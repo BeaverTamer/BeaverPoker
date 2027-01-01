@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.4
+// @version      0.10.5
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0104) return;
-  window.__RAZERS_POKER_ASSISTANT_0104 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0105) return;
+  window.__RAZERS_POKER_ASSISTANT_0105 = true;
 
-  const VERSION = '0.10.4';
+  const VERSION = '0.10.5';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -994,8 +994,8 @@
         drawOuts >= 12 ? 1.55 : drawOuts >= 8 ? 1.25 : 0.75;
       strength *= Math.max(madeFactor,drawFactor);
     } else if (action === 'raise' || action === 'bet') {
-      const madeFactor = strongMade ? (street === 'River' ? 3.1 : 2.35) :
-        hasPairOrBetter ? 1.35 : (street === 'River' ? 0.24 : 0.48);
+      const madeFactor = strongMade ? (street === 'River' ? 5.2 : 2.35) :
+        hasPairOrBetter ? 1.35 : (street === 'River' ? 0.10 : 0.48);
       const drawFactor = street === 'River' ? 0.10 :
         drawOuts >= 12 ? (street === 'Flop' ? 1.85 : 1.55) :
         drawOuts >= 8 ? 1.45 : 0.72;
@@ -1418,6 +1418,28 @@
     return rawHitChance * dirtyOutFactor;
   }
 
+  function getRiverAggressionContext(state) {
+    const lines = String(state?.history || '').split(/\r?\n/);
+    const opponents = getActiveOpponents(state);
+    const byName = new Map(opponents.filter(player => player?.name).map(player => [String(player.name).toLowerCase(), player]));
+    let street = 'preflop';
+    const aggressors = new Map();
+    for (const rawLine of lines) {
+      const line = normalizeHistoryLine(rawLine);
+      if (!line) continue;
+      const marker = line.match(/^(?:the\s+)?(preflop|flop|turn|river)\b/i);
+      if (marker) { street = marker[1].toLowerCase(); continue; }
+      if (street !== 'river') continue;
+      for (const [name, player] of byName) {
+        const observed = classifyObservedAction(line, player.name);
+        if (!observed) continue;
+        if (observed.action === 'raise' || observed.action === 'all-in') aggressors.set(name, {name:player.name, action:observed.action, amount:observed.amount});
+        else aggressors.delete(name);
+        break;
+      }
+    }
+    return {aggressors:[...aggressors.values()]};
+  }
   function advise(state,hand,draw,street,actions,potOdds,sharedPair,equity) {
     const call = actions.callAmount;
     const canCheck = call === 0 && actions.hasCheck;
@@ -1429,6 +1451,18 @@
     const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
     const boardTexture = analyzeBoardTexture(state.community?.cards || []);
     const allInOpponents = getActiveOpponents(state).filter(player => player.allIn || inferOpponentAction(player,state)==='all-in').length;
+    const riverAggression = street === 'River' ? getRiverAggressionContext(state) : {aggressors:[]};
+    // A river raise is materially different from a routine bet. Do not value re-raise marginal made hands.
+    if (facingBet && riverAggression.aggressors.length > 0 && cat <= 3) {
+      const requiredRiverEquity = cat === 3 ? 0.72 : cat === 2 ? 0.68 : 0.78;
+      const verifiedStrongCall = equity && potOdds !== null &&
+        equity.equity >= Math.max(potOdds + 0.12, requiredRiverEquity) &&
+        equity.confidenceLow > potOdds;
+      if (verifiedStrongCall) {
+        return decide('CALL', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. The hand clears a strict equity threshold at the verified price; do not re-raise. Opponent ranges remain heuristic.', 'Low',actions);
+      }
+      return decide('FOLD', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. Two pair or weaker is not a value-raising hand here. The estimated equity does not clear a strict river-raise threshold with a verified price and sampling margin, so preserve the stack.', 'Medium',actions);
+    }
 
     // An all-in is a separate decision: use the estimated opponent range and
     // effective call price instead of applying ordinary bet-size heuristics.
@@ -1711,8 +1745,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0104) {
-        panel.__razersPokerUpdateClickBound0104 = true;
+      if (!panel.__razersPokerUpdateClickBound0105) {
+        panel.__razersPokerUpdateClickBound0105 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1776,7 +1810,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0104 = true;
+    panel.__razersPokerUpdateClickBound0105 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
