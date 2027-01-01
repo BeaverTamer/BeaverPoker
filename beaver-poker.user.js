@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.5
+// @version      0.10.6
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0105) return;
-  window.__RAZERS_POKER_ASSISTANT_0105 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0106) return;
+  window.__RAZERS_POKER_ASSISTANT_0106 = true;
 
-  const VERSION = '0.10.5';
+  const VERSION = '0.10.6';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1451,18 +1451,6 @@
     const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
     const boardTexture = analyzeBoardTexture(state.community?.cards || []);
     const allInOpponents = getActiveOpponents(state).filter(player => player.allIn || inferOpponentAction(player,state)==='all-in').length;
-    const riverAggression = street === 'River' ? getRiverAggressionContext(state) : {aggressors:[]};
-    // A river raise is materially different from a routine bet. Do not value re-raise marginal made hands.
-    if (facingBet && riverAggression.aggressors.length > 0 && cat <= 3) {
-      const requiredRiverEquity = cat === 3 ? 0.72 : cat === 2 ? 0.68 : 0.78;
-      const verifiedStrongCall = equity && potOdds !== null &&
-        equity.equity >= Math.max(potOdds + 0.12, requiredRiverEquity) &&
-        equity.confidenceLow > potOdds;
-      if (verifiedStrongCall) {
-        return decide('CALL', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. The hand clears a strict equity threshold at the verified price; do not re-raise. Opponent ranges remain heuristic.', 'Low',actions);
-      }
-      return decide('FOLD', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. Two pair or weaker is not a value-raising hand here. The estimated equity does not clear a strict river-raise threshold with a verified price and sampling margin, so preserve the stack.', 'Medium',actions);
-    }
 
     // An all-in is a separate decision: use the estimated opponent range and
     // effective call price instead of applying ordinary bet-size heuristics.
@@ -1477,6 +1465,20 @@
         return allInDecision;
       }
     }
+
+    const riverAggression = street === 'River' ? getRiverAggressionContext(state) : {aggressors:[]};
+    // A river raise is materially different from a routine bet. Do not value re-raise marginal made hands.
+    if (facingBet && riverAggression.aggressors.length > 0 && cat <= 3) {
+      const requiredRiverEquity = cat === 3 ? 0.72 : cat === 2 ? 0.68 : 0.78;
+      const verifiedStrongCall = equity && potOdds !== null &&
+        equity.equity >= Math.max(potOdds + 0.12, requiredRiverEquity) &&
+        equity.confidenceLow > potOdds;
+      if (verifiedStrongCall) {
+        return decide('CALL', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. The hand clears a strict equity threshold at the verified price; do not re-raise. Opponent ranges remain heuristic.', 'Low',actions);
+      }
+      return decide('FOLD', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. Two pair or weaker is not a value-raising hand here. The estimated equity does not clear a strict river-raise threshold with a verified price and sampling margin, so preserve the stack.', 'Medium',actions);
+    }
+
 
     // Do not turn an incomplete control read into an automatic fold.
     // A zero call with no detected check/raise control is an unknown action
@@ -1745,8 +1747,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0105) {
-        panel.__razersPokerUpdateClickBound0105 = true;
+      if (!panel.__razersPokerUpdateClickBound0106) {
+        panel.__razersPokerUpdateClickBound0106 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1810,7 +1812,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0105 = true;
+    panel.__razersPokerUpdateClickBound0106 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
