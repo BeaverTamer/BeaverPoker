@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.21
+// @version      0.10.22
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01021) return;
-  window.__RAZERS_POKER_ASSISTANT_01020 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01022) return;
+  window.__RAZERS_POKER_ASSISTANT_01021 = true;
 
-  const VERSION = '0.10.21';
+  const VERSION = '0.10.22';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
