@@ -147,7 +147,8 @@
       for(const player of knownPlayers.values()){
         const observed=classifyObservedAction(line,player.name);if(!observed)continue;
         const eventId='v2|'+String(state.gameId)+'|'+index+'|'+street+'|'+player.identity+'|'+historyHash(line);
-        if(database.eventIds.includes(eventId))continue;
+        const legacyEventId=String(state.gameId)+'|'+index+'|'+player.identity+'|'+observed.action;
+        if(database.eventIds.includes(eventId)||database.eventIds.includes(legacyEventId))continue;
         database.eventIds.push(eventId);newEvents.push({player,identity:player.identity,observed,street,gameId:String(state.gameId)});
       }
     }
