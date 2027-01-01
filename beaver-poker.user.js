@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.3
+// @version      0.9.4
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_093) return;
-  window.__RAZERS_POKER_ASSISTANT_093 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_094) return;
+  window.__RAZERS_POKER_ASSISTANT_094 = true;
 
-  const VERSION = '0.9.3';
+  const VERSION = '0.9.4';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -967,8 +967,8 @@
     if(hole.length!==2||board.length>5||opponents.length<1||opponents.length>9)return null;
     const excluded=new Set();for(const c of [...hole,...board]){const k=c.rank+'-'+c.suit;if(excluded.has(k))return null;excluded.add(k);}
     const missingBoard=5-board.length;if(opponents.length*2+missingBoard>52-excluded.size)return null;
-    const profiles=opponents.map(player=>({player,action:inferOpponentAction(player,state)}));let shares=0,wins=0,ties=0,completed=0;
-    const simulations=Math.min(EQUITY_SIMULATIONS,350);
+    const profiles=opponents.map(player=>({player,action:inferOpponentAction(player,state)}));let shares=0,shareSquares=0,wins=0,ties=0,completed=0;
+    const simulations=Math.min(EQUITY_SIMULATIONS,900);
     for(let sim=0;sim<simulations;sim++){
       const deck=shuffle(makeDeck(excluded)),opponentHands=[];let valid=true;
       for(const profile of profiles){
@@ -976,7 +976,7 @@
         let chosen=null,bestRace=Infinity;
         // Exponential-race weighted sampling selects candidate hands with
         // probability proportional to their action-conditioned likelihood.
-        for(let sample=0;sample<12;sample++){
+        for(let sample=0;sample<24;sample++){
           const i=Math.floor(Math.random()*deck.length);
           let j=Math.floor(Math.random()*(deck.length-1));
           if(j>=i)j++;
@@ -995,10 +995,10 @@
       if(!valid||deck.length<missingBoard)continue;const runout=[...board,...deck.slice(0,missingBoard)],hero=evaluateHand(hole,runout);if(!hero)continue;
       let bestScore=hero.score,winners=1,heroBest=true;
       for(const opp of opponentHands){const h=evaluateHand(opp,runout);if(!h)continue;const result=compare(h.score,bestScore);if(result>0){bestScore=h.score;winners=1;heroBest=false;}else if(result===0)winners++;}
-      if(heroBest){if(winners===1){wins++;shares++;}else{ties++;shares+=1/winners;}}completed++;
+      let simShare=0;if(heroBest){if(winners===1){wins++;simShare=1;}else{ties++;simShare=1/winners;}}shares+=simShare;shareSquares+=simShare*simShare;completed++;
     }
     if(!completed)return null;
-    return{equity:shares/completed,outrightWinRate:wins/completed,tieRate:ties/completed,opponents:opponents.length,simulations:completed,model:'Street-aware weighted opponent range sampling',profiles:profiles.map(p=>({name:p.player.name,action:p.action}))};
+    const equity=shares/completed;const variance=Math.max(0,(shareSquares/completed)-equity*equity);const standardError=Math.sqrt(variance/completed);const confidenceLow=Math.max(0,equity-1.96*standardError);const confidenceHigh=Math.min(1,equity+1.96*standardError);return{equity,standardError,confidenceLow,confidenceHigh,outrightWinRate:wins/completed,tieRate:ties/completed,opponents:opponents.length,simulations:completed,model:'Street-aware weighted opponent range sampling (900-run, 24-candidate)',profiles:profiles.map(p=>({name:p.player.name,action:p.action}))};
   }
 
   // --------------------------------------------------
@@ -1183,8 +1183,11 @@
       ? actions.callAmount/stack
       : null;
 
-    // Small safety margin for simulation noise and unknown betting ranges.
-    let requiredEquity = potOdds+0.03;
+    // Require a conservative edge that grows with Monte Carlo uncertainty.
+    // This interval reflects sampling noise only; heuristic ranges add further uncertainty.
+    const samplingMargin = Number.isFinite(equity.standardError)
+      ? 1.96 * equity.standardError : 0.04;
+    let requiredEquity = potOdds + Math.max(0.05,samplingMargin+0.03);
 
     // A call committing a large portion of the stack needs more caution.
     if (stackRatio !== null && stackRatio > 0.30) {
@@ -1199,7 +1202,7 @@
         'CALL',
         'Estimated equity is '+(actualEquity*100).toFixed(1)+
         '%, above the '+(potOdds*100).toFixed(1)+
-        '% break-even pot-odds threshold. Includes a safety margin for uncertainty.',
+        '% break-even threshold after a sampling-uncertainty buffer. The opponent ranges remain heuristic.',
         equity.opponents >= 4 ? 'Low' : 'Medium',
         actions
       );
@@ -1529,8 +1532,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound093) {
-        panel.__razersPokerUpdateClickBound093 = true;
+      if (!panel.__razersPokerUpdateClickBound094) {
+        panel.__razersPokerUpdateClickBound094 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1573,7 +1576,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound093 = true;
+    panel.__razersPokerUpdateClickBound094 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1790,7 +1793,7 @@
       : (potOdds*100).toFixed(1)+'%';
 
     const equityDisplay = equity
-      ? (equity.equity*100).toFixed(1)+'%'
+      ? (equity.equity*100).toFixed(1)+'% ('+(equity.confidenceLow*100).toFixed(1)+'–'+(equity.confidenceHigh*100).toFixed(1)+'% sampling interval)'
       : 'Unavailable';
     const texture = analyzeBoardTexture(board);
     const actionAmount = suggestedActionAmount(
