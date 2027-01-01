@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.30
+// @version      0.10.31
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01030) return;
-  window.__RAZERS_POKER_ASSISTANT_01030 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01031) return;
+  window.__RAZERS_POKER_ASSISTANT_01031 = true;
 
-  const VERSION = '0.10.30';
+  const VERSION = '0.10.31';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1011,14 +1011,34 @@
   }
 
   function inferOpponentAction(player,state) {
-    const name=String(player?.name||'').trim(),history=String(state?.history||'');let action='';
-    if(name){const lines=history.split(/\n/).filter(line=>line.toLowerCase().includes(name.toLowerCase()));
-      for(let i=lines.length-1;i>=0;i--){const line=lines[i].toLowerCase();
-        if(/\ball[\s-]?in\b|\bshov(?:e|ed|ing)\b/.test(line)){action='all-in';break;}
-        const m=line.match(/\b(raises?|raised|bets?|bet|calls?|called|checks?|checked|folds?|folded)\b/);
-        if(m){const w=m[1];action=/raise/.test(w)?'raise':/bet/.test(w)?'bet':/call/.test(w)?'call':/check/.test(w)?'check':'fold';break;}}
+    const name=String(player?.name||'').trim().toLowerCase();
+    const history=String(state?.history||'');
+    let action='';
+
+    // Match the exact actor at the beginning of a history line. Substring
+    // matching can confuse similarly named players (e.g. "Ann" and
+    // "Joanne") and import the wrong player's all-in/raise into this range.
+    if(name){
+      const lines=history.split(/\r?\n/);
+      for(let i=lines.length-1;i>=0;i--){
+        const event=parseHistoryActionLine(lines[i]);
+        if(event && event.name.toLowerCase()===name){
+          action=event.action;
+          break;
+        }
+      }
     }
-    if(!action){const f=String(player?.roleOrAction||'').toLowerCase();action=/\ball[\s-]?in\b|\bshov(?:e|ed|ing)\b/.test(f)?'all-in':/rais/.test(f)?'raise':/bet/.test(f)?'bet':/call/.test(f)?'call':/check/.test(f)?'check':'unknown';}
+
+    // Live seat status is the fallback when the history has not yet recorded
+    // the action or the player joined after the hand began.
+    if(!action){
+      const status=String(player?.roleOrAction||'').toLowerCase();
+      action=/\ball[\s-]?in\b|\bshov(?:e|ed|ing)\b/.test(status)?'all-in':
+        /rais/.test(status)?'raise':
+        /bet/.test(status)?'bet':
+        /call/.test(status)?'call':
+        /check/.test(status)?'check':'unknown';
+    }
     return action;
   }
 
@@ -1586,14 +1606,15 @@
     // effective call price instead of applying ordinary bet-size heuristics.
     // If the pot/equity read is incomplete, wait rather than inventing odds.
     if (facingBet && allInOpponents > 0) {
-      if (!equity || potOdds === null) {
-        return decide('WAIT','An opponent is all-in. Waiting for verified pot/call data and a usable equity estimate; side-pot amounts may not be fully observable.','Low',actions);
+      if (!equity || potOdds === null || !actions.hasCall) {
+        return decide('WAIT','An opponent is all-in. Waiting for verified pot/call controls and a usable equity estimate; side-pot amounts may not be fully observable. Ordinary raise heuristics are disabled in this spot.','Low',actions);
       }
       const allInDecision = equityDecision(equity,potOdds,actions,state);
       if (allInDecision) {
         allInDecision[1] = 'Facing an all-in: ' + allInDecision[1] + ' Opponent range is heuristic; side pots can change the effective price.';
         return allInDecision;
       }
+      return decide('WAIT','An opponent is all-in, but the call decision could not be validated. Waiting rather than falling through to an ordinary raise recommendation.','Low',actions);
     }
 
     // Other river raises still require a strict margin; the interval only
@@ -2660,7 +2681,7 @@
     window.__BEAVER_POKER_TEST_HOOKS__ = {
       money,parseCard,compare,evaluateHand,analyzeDraw,analyzeBoardTexture,
       streetOf,calculatePotOdds,opponentHandWeight,inferOpponentAction,
-      parseHistoryActionLine,getRiverAggressionContext,
+      parseHistoryActionLine,getRiverAggressionContext,advise,
       classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,getOpponentTendencies,getAllInOpponents,
       loadOpponentDatabase,recordHandSnapshot,loadHandLogDatabase,handLogDetails,flushHandLogSave,decide
     };
