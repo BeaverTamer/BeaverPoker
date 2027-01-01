@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.12
+// @version      0.10.13
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,14 +16,15 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01012) return;
-  window.__RAZERS_POKER_ASSISTANT_01012 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01013) return;
+  window.__RAZERS_POKER_ASSISTANT_01013 = true;
 
-  const VERSION = '0.10.12';
+  const VERSION = '0.10.13';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
   const PANEL_ID = 'razers-poker-assistant';
+  const KEY_PANEL_LAYOUT = 'beaver_poker_panel_layout_v1';
   const EQUITY_SIMULATIONS = 900;
   const WORKER_BASE_URL = 'https://tornproxy.thebeavertamer.workers.dev';
   const KEY_PUBLIC = 'razers_poker_public_key';
@@ -1833,8 +1834,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound01012) {
-        panel.__razersPokerUpdateClickBound01012 = true;
+      if (!panel.__razersPokerUpdateClickBound01013) {
+        panel.__razersPokerUpdateClickBound01013 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1871,6 +1872,46 @@
       box-shadow:0 4px 18px #0008;
     `;
 
+    // Restore the panel's desktop geometry from this browser's userscript storage.
+    // Coordinates are clamped to the current viewport so a display change cannot
+    // leave the panel stranded off-screen.
+    let savedLayout = null;
+    try {
+      const value = GM_getValue(KEY_PANEL_LAYOUT, null);
+      if (value && typeof value === 'object') savedLayout = value;
+    } catch (_) {}
+
+    const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+    const savedWidth = Number(savedLayout?.width);
+    const savedHeight = Number(savedLayout?.height);
+    const savedLeft = Number(savedLayout?.left);
+    const savedTop = Number(savedLayout?.top);
+    if (Number.isFinite(savedWidth) && savedWidth >= 280) {
+      panel.style.width = clamp(savedWidth, 280, Math.max(280, window.innerWidth - 12)) + 'px';
+    }
+    if (Number.isFinite(savedHeight) && savedHeight >= 220) {
+      panel.style.height = clamp(savedHeight, 220, Math.max(220, window.innerHeight - 12)) + 'px';
+    }
+    if (Number.isFinite(savedLeft) && Number.isFinite(savedTop)) {
+      const width = panel.getBoundingClientRect().width || 310;
+      const height = panel.getBoundingClientRect().height || 220;
+      panel.style.left = clamp(savedLeft, 0, Math.max(0, window.innerWidth - width)) + 'px';
+      panel.style.top = clamp(savedTop, 0, Math.max(0, window.innerHeight - Math.min(height, 48))) + 'px';
+      panel.style.right = 'auto';
+    }
+
+    const savePanelLayout = () => {
+      const rect = panel.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const layout = {
+        left: Math.round(rect.left),
+        top: Math.round(rect.top),
+        width: Math.round(rect.width),
+        height: panel.style.height ? Math.round(rect.height) : null
+      };
+      try { GM_setValue(KEY_PANEL_LAYOUT, layout); } catch (_) {}
+    };
+
     // Mobile layout: compact bottom panel by default, expandable on demand.
     const mobileStyle = document.createElement('style');
     mobileStyle.id = 'razers-poker-mobile-style';
@@ -1899,7 +1940,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound01012 = true;
+    panel.__razersPokerUpdateClickBound01013 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1946,6 +1987,7 @@
       if (handle) handle.style.cursor = 'grab';
       panel.style.cursor = '';
       dragState = null;
+      savePanelLayout();
     };
 
     panel.addEventListener('pointerup',stopDragging);
@@ -1953,6 +1995,32 @@
     panel.addEventListener('lostpointercapture',stopDragging);
 
     document.body.appendChild(panel);
+
+    // Native resize handles update the saved dimensions. Debounce writes so
+    // dragging the resize corner does not cause excessive storage operations.
+    let layoutSaveTimer = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      const resizeObserver = new ResizeObserver(() => {
+        if (layoutSaveTimer) clearTimeout(layoutSaveTimer);
+        layoutSaveTimer = setTimeout(() => {
+          layoutSaveTimer = null;
+          savePanelLayout();
+        }, 250);
+      });
+      resizeObserver.observe(panel);
+      panel.__razersPokerResizeObserver = resizeObserver;
+    }
+
+    window.addEventListener('resize', () => {
+      const rect = panel.getBoundingClientRect();
+      const left = clamp(rect.left, 0, Math.max(0, window.innerWidth - rect.width));
+      const top = clamp(rect.top, 0, Math.max(0, window.innerHeight - Math.min(rect.height, 48)));
+      panel.style.left = left + 'px';
+      panel.style.top = top + 'px';
+      panel.style.right = 'auto';
+      savePanelLayout();
+    }, { passive:true });
+
     return panel;
   }
 
