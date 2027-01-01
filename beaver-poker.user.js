@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.9
+// @version      0.10.0
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_099) return;
-  window.__RAZERS_POKER_ASSISTANT_099 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_100) return;
+  window.__RAZERS_POKER_ASSISTANT_100 = true;
 
-  const VERSION = '0.9.9';
+  const VERSION = '0.10.0';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -99,106 +99,86 @@
     return key;
   }
   const KEY_OPPONENT_DB = 'beaver_poker_opponent_db_v1';
-  const MAX_STORED_EVENTS = 1800;
-  const MAX_STORED_GAMES_PER_PLAYER = 120;
+  const MAX_STORED_EVENTS = 2400;
+  const MAX_STORED_GAMES_PER_PLAYER = 160;
 
   function loadOpponentDatabase() {
-    const value = GM_getValue(KEY_OPPONENT_DB, null);
-    if (!value || typeof value !== 'object' || value.schema !== 1) {
-      return {schema:1,players:{},eventIds:[]};
-    }
-    return {
-      schema:1,
-      players:value.players && typeof value.players === 'object' ? value.players : {},
-      eventIds:Array.isArray(value.eventIds) ? value.eventIds.slice(-MAX_STORED_EVENTS) : []
-    };
+    const value=GM_getValue(KEY_OPPONENT_DB,null);
+    if(!value||typeof value!=='object'||![1,2].includes(Number(value.schema)))return {schema:2,players:{},eventIds:[],stats:{parsedEvents:0,lastScanAt:null,lastGameId:null}};
+    return {schema:2,players:value.players&&typeof value.players==='object'?value.players:{},eventIds:Array.isArray(value.eventIds)?value.eventIds.slice(-MAX_STORED_EVENTS):[],stats:{parsedEvents:Number(value.stats?.parsedEvents)||0,lastScanAt:value.stats?.lastScanAt||null,lastGameId:value.stats?.lastGameId||null}};
   }
 
-  function saveOpponentDatabase(database) {
-    GM_setValue(KEY_OPPONENT_DB, database);
+  function saveOpponentDatabase(database) { GM_setValue(KEY_OPPONENT_DB,database); }
+
+  function historyHash(value) {
+    let hash=2166136261;const input=String(value||'');
+    for(let i=0;i<input.length;i++){hash^=input.charCodeAt(i);hash=Math.imul(hash,16777619);}
+    return (hash>>>0).toString(36);
+  }
+
+  function normalizeHistoryLine(value) {
+    return clean(String(value||'').replace(/^\s*(?:[-•]\s*)+/,'').replace(/[*`]/g,''));
   }
 
   function classifyObservedAction(line,name) {
-    if (!name) return null;
-    const normalized=String(line||'').trim().replace(/^[*•]\s*/,'');
-    if(normalized.slice(0,name.length).toLowerCase()!==String(name).toLowerCase())return null;
-    const remainder=normalized.slice(name.length).trimStart();
-    const match=remainder.match(/^(folded|folds|checked|checks|called|calls|bet|bets|raised|raises|went all[- ]in|is all[- ]in|shoved|shoves)(?:\s+(?:to\s+)?\$?([\d,.]+[KMB]?))?/i);
+    if(!name)return null;
+    const normalized=normalizeHistoryLine(line);
+    const escapedName=String(name).replace(/[.*+?^$()|[\]\\]/g,'\\$&');
+    const match=normalized.match(new RegExp('^'+escapedName+'(?:\\s+|\\s*[:—-]\\s*)'+
+      '(folded|folds|fold|checked|checks|check|called|calls|call|bet|bets|raised|raises|raise|went\\s+all[- ]in|is\\s+all[- ]in|all[- ]in|shoved|shoves)'+
+      '(?:\\s+(?:to\\s+)?\\$?([\\d,.]+\\s*[KMB]?))?(?:\\s|$)','i'));
     if(!match)return null;
     const word=match[1].toLowerCase();
-    const action=/fold/.test(word)?'fold':
-      /check/.test(word)?'check':
-      /call/.test(word)?'call':
-      /bet/.test(word)?'bet':
-      /rais/.test(word)?'raise':'all-in';
+    const action=/fold/.test(word)?'fold':/check/.test(word)?'check':/call/.test(word)?'call':/bet/.test(word)?'bet':/rais/.test(word)?'raise':'all-in';
     return {action,amount:match[2]?money(match[2]):null};
   }
 
   function observeOpponentHistory(state) {
-    if(!state?.gameId || !state.history || !Array.isArray(state.opponents))return;
+    if(!state?.gameId||!state.history||!Array.isArray(state.opponents))return;
     const database=loadOpponentDatabase();
     const knownPlayers=new Map();
-    for(const player of state.opponents){
-      if(!player?.name || player.name==='Unknown')continue;
-      knownPlayers.set(String(player.name).toLowerCase(),player);
-    }
+    for(const player of state.opponents){if(!player?.name||player.name==='Unknown')continue;const identity=String(player.id||player.name).toLowerCase();knownPlayers.set(identity,{...player,identity});}
     if(!knownPlayers.size)return;
-    let street='preflop';
-    const lines=String(state.history).split(/\r?\n/);
-    const newEvents=[];
+    let street='preflop';const lines=String(state.history).split(/\r?\n/);const newEvents=[];
     for(let index=0;index<lines.length;index++){
-      const line=clean(lines[index]);
-      if(/^the flop\b/i.test(line)){street='flop';continue;}
-      if(/^the turn\b/i.test(line)){street='turn';continue;}
-      if(/^the river\b/i.test(line)){street='river';continue;}
-      if(!line)continue;
+      const line=normalizeHistoryLine(lines[index]);if(!line)continue;
+      const marker=line.match(/^(?:the\s+)?(preflop|flop|turn|river)\b/i);
+      if(marker){street=marker[1].toLowerCase();continue;}
       for(const player of knownPlayers.values()){
-        const observed=classifyObservedAction(line,player.name);
-        if(!observed)continue;
-        const identity=player.id || String(player.name).toLowerCase();
-        const eventId=String(state.gameId)+'|'+index+'|'+identity+'|'+observed.action;
+        const observed=classifyObservedAction(line,player.name);if(!observed)continue;
+        const eventId='v2|'+String(state.gameId)+'|'+index+'|'+street+'|'+player.identity+'|'+historyHash(line);
         if(database.eventIds.includes(eventId))continue;
-        database.eventIds.push(eventId);
-        newEvents.push({player,identity,observed,street,gameId:String(state.gameId)});
+        database.eventIds.push(eventId);newEvents.push({player,identity:player.identity,observed,street,gameId:String(state.gameId)});
       }
     }
+    if(!newEvents.length)return;
     for(const event of newEvents){
-      const {player,identity,observed,street,gameId}=event;
-      const key=String(identity);
-      const profile=database.players[key] || {
-        id:player.id||null,name:player.name,hands:[],
-        actions:{preflop:{},flop:{},turn:{},river:{}},
-        totalActions:0,lastSeen:null,positionSamples:{}
-      };
-      profile.name=player.name;
-      profile.id=player.id||profile.id||null;
-      profile.lastSeen=new Date().toISOString();
-      profile.totalActions=(profile.totalActions||0)+1;
-      profile.actions=profile.actions||{};
-      profile.actions[street]=profile.actions[street]||{};
-      profile.actions[street][observed.action]=(profile.actions[street][observed.action]||0)+1;
-      if(player.position){
-        const position=String(player.position);
-        profile.positionSamples=profile.positionSamples||{};
-        profile.positionSamples[position]=(profile.positionSamples[position]||0)+1;
-      }
+      const {player,identity,observed,street:actionStreet,gameId}=event;const key=String(identity);
+      const profile=database.players[key]||{id:player.id||null,name:player.name,hands:[],handsObserved:0,actions:{preflop:{},flop:{},turn:{},river:{}},totalActions:0,lastSeen:null,positionSamples:{}};
+      profile.name=player.name;profile.id=player.id||profile.id||null;profile.lastSeen=new Date().toISOString();
+      profile.totalActions=(Number(profile.totalActions)||0)+1;profile.hands=Array.isArray(profile.hands)?profile.hands:[];
+      profile.handsObserved=Number(profile.handsObserved)||profile.hands.length;
+      profile.actions=profile.actions||{preflop:{},flop:{},turn:{},river:{}};profile.actions[actionStreet]=profile.actions[actionStreet]||{};
+      profile.actions[actionStreet][observed.action]=(Number(profile.actions[actionStreet][observed.action])||0)+1;
       if(!profile.hands.includes(gameId)){
-        profile.hands.push(gameId);
+        profile.hands.push(gameId);profile.handsObserved++;
         if(profile.hands.length>MAX_STORED_GAMES_PER_PLAYER)profile.hands.shift();
+        if(player.position){profile.positionSamples=profile.positionSamples||{};const p=String(player.position);profile.positionSamples[p]=(Number(profile.positionSamples[p])||0)+1;}
       }
       database.players[key]=profile;
     }
-    if(newEvents.length){
-      database.eventIds=database.eventIds.slice(-MAX_STORED_EVENTS);
-      saveOpponentDatabase(database);
-    }
+    database.eventIds=database.eventIds.slice(-MAX_STORED_EVENTS);database.stats=database.stats||{};
+    database.stats.parsedEvents=(Number(database.stats.parsedEvents)||0)+newEvents.length;database.stats.lastScanAt=new Date().toISOString();database.stats.lastGameId=String(state.gameId);
+    saveOpponentDatabase(database);
+  }
+
+  function opponentDatabaseDetails() {
+    const database=loadOpponentDatabase();const profiles=Object.values(database.players);
+    return {opponents:profiles.length,hands:profiles.reduce((n,p)=>n+(Number(p.handsObserved)||p.hands?.length||0),0),actions:profiles.reduce((n,p)=>n+(Number(p.totalActions)||0),0),parsedEvents:Number(database.stats?.parsedEvents)||0,lastScanAt:database.stats?.lastScanAt||null};
   }
 
   function opponentDatabaseSummary() {
-    const database=loadOpponentDatabase();
-    const players=Object.values(database.players);
-    const actions=players.reduce((total,profile)=>total+(profile.totalActions||0),0);
-    return players.length+' opponents · '+actions+' observed actions · local device only';
+    const d=opponentDatabaseDetails();return d.opponents+' opponents · '+d.hands+' observed player-hands · '+d.actions+' actions · local device only';
   }
 
 
@@ -1742,8 +1722,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound099) {
-        panel.__razersPokerUpdateClickBound099 = true;
+      if (!panel.__razersPokerUpdateClickBound100) {
+        panel.__razersPokerUpdateClickBound100 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1786,7 +1766,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound099 = true;
+    panel.__razersPokerUpdateClickBound100 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -2167,6 +2147,15 @@
           Copy diagnostics
         </button>
       </div>
+      <div style="margin-top:6px">
+        <button id="razers-poker-clear-db" style="width:100%;padding:7px;cursor:pointer;background:#422b2b;color:#fff;border:1px solid #805050;border-radius:5px">
+          Clear local opponent data
+        </button>
+      </div>
+      <div style="font-size:10px;color:#9eacba;margin-top:5px">
+        Opponent observations stay on this device. Clearing this database does not affect your Torn Public Key.
+      </div>
+      </div>
       <div style="font-size:10px;color:#9eacba;margin-top:5px">
         The Public Key only verifies membership when downloading an update. It does not affect poker advice.
       </div> 
@@ -2234,6 +2223,14 @@
         render();
       });
 
+    panel.querySelector('#razers-poker-clear-db')
+      ?.addEventListener('click',() => {
+        if (!window.confirm('Clear all locally stored Beaver Poker opponent observations on this device? This cannot be undone.')) return;
+        saveOpponentDatabase({schema:2,players:{},eventIds:[],stats:{parsedEvents:0,lastScanAt:null,lastGameId:null}});
+        lastSignature = '';
+        render();
+      });
+
     panel.querySelector('#razers-poker-copy')
       ?.addEventListener('click',() => {
         const diagnostic = {
@@ -2248,7 +2245,8 @@
           },
           hand:describeHand(hand,hole,board),
           sharedPair,
-          draw
+          draw,
+          opponentDatabase:opponentDatabaseDetails()
         };
 
         const copy = JSON.stringify(diagnostic,null,2);
