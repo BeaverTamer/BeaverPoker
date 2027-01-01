@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.15
+// @version      0.10.16
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01015) return;
-  window.__RAZERS_POKER_ASSISTANT_01015 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01016) return;
+  window.__RAZERS_POKER_ASSISTANT_01016 = true;
 
-  const VERSION = '0.10.15';
+  const VERSION = '0.10.16';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -961,6 +961,23 @@
     return action;
   }
 
+  function getOpponentTendencies(player,board) {
+    const identity=String(player?.id||player?.name||'').toLowerCase();
+    if(!identity)return {aggression:0.25,confidence:0,observations:0};
+    const profile=loadOpponentDatabase().players[identity];
+    const street=streetOf(board||[]);
+    const counts=profile?.actions?.[street]||{};
+    const observations=Object.values(counts).reduce((sum,value)=>sum+(Number(value)||0),0);
+    const aggressive=(Number(counts.bet)||0)+(Number(counts.raise)||0)+(Number(counts['all-in'])||0);
+    if(!observations)return {aggression:0.25,confidence:0,observations:0};
+    // A Beta-style prior keeps a handful of observations from defining a player.
+    // Prior: 4 aggressive actions in 16 opportunities (25% baseline).
+    const observedRate=(aggressive+4)/(observations+16);
+    const confidence=observations/(observations+16);
+    const aggression=0.25+(observedRate-0.25)*confidence;
+    return {aggression,confidence,observations};
+  }
+
   function opponentHandWeight(hole,board,action,state,player) {
     // A range-likelihood model, not a claim that an action reveals one hand.
     // Keep plausible bluffs and draws in aggressive ranges, with likelihood
@@ -993,19 +1010,27 @@
     const hasPairOrBetter = !!hand && hand.category >= 1;
     const strongMade = !!hand && hand.category >= 2;
     const drawOuts = draw.outs || 0;
+    const tendencies=getOpponentTendencies(player,board);
+    const aggressionLift=Math.max(0.65,Math.min(1.65,1+(tendencies.aggression-0.25)*2.2));
 
     if (action === 'all-in') {
       const madeFactor = strongMade ? 3.0 : hasPairOrBetter ? 1.55 : 0.22;
       const drawFactor = street === 'River' ? 0.12 :
         drawOuts >= 12 ? 1.55 : drawOuts >= 8 ? 1.25 : 0.75;
-      strength *= Math.max(madeFactor,drawFactor);
+      const bluffAdjustment=1+(aggressionLift-1)*0.60;
+      strength *= Math.max(madeFactor*(1-(aggressionLift-1)*0.06),drawFactor*bluffAdjustment);
     } else if (action === 'raise' || action === 'bet') {
       const madeFactor = strongMade ? (street === 'River' ? 5.2 : 2.35) :
         hasPairOrBetter ? 1.35 : (street === 'River' ? 0.10 : 0.48);
       const drawFactor = street === 'River' ? 0.10 :
         drawOuts >= 12 ? (street === 'Flop' ? 1.85 : 1.55) :
         drawOuts >= 8 ? 1.45 : 0.72;
-      strength *= Math.max(madeFactor,drawFactor);
+      // More frequent aggressors retain more bluffs/draws in their raising range;
+      // infrequent aggressors are weighted toward made hands. Small samples shrink
+      // toward the neutral prior, so one unusual hand cannot label a player.
+      const bluffAdjustment=aggressionLift;
+      const madeAdjustment=1-(aggressionLift-1)*0.12;
+      strength *= Math.max(madeFactor*madeAdjustment,drawFactor*bluffAdjustment);
     } else if (action === 'call') {
       const madeFactor = strongMade ? 1.7 : hasPairOrBetter ? 1.3 : 0.68;
       const drawFactor = drawOuts >= 12 ? 1.55 : drawOuts >= 8 ? 1.35 : 0.72;
@@ -1834,8 +1859,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound01015) {
-        panel.__razersPokerUpdateClickBound01015 = true;
+      if (!panel.__razersPokerUpdateClickBound01016) {
+        panel.__razersPokerUpdateClickBound01016 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1940,7 +1965,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound01015 = true;
+    panel.__razersPokerUpdateClickBound01016 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -2530,7 +2555,7 @@
       money,parseCard,compare,evaluateHand,analyzeDraw,analyzeBoardTexture,
       streetOf,calculatePotOdds,opponentHandWeight,inferOpponentAction,
       parseHistoryActionLine,getRiverAggressionContext,
-      classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,
+      classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,getOpponentTendencies,
       loadOpponentDatabase,decide
     };
   } else if (document.body) {
