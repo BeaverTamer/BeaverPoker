@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.2
+// @version      0.10.3
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0102) return;
-  window.__RAZERS_POKER_ASSISTANT_0102 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0103) return;
+  window.__RAZERS_POKER_ASSISTANT_0103 = true;
 
-  const VERSION = '0.10.2';
+  const VERSION = '0.10.3';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -199,8 +199,7 @@
 
     updateCheckInFlight = true;
     updateStatus = 'Checking Worker version…';
-    lastSignature = '';
-    render();
+    render(true);
 
     updateCheckPromise = new Promise((resolve,reject) => {
       GM_xmlhttpRequest({
@@ -237,8 +236,7 @@
     }).finally(() => {
       updateCheckInFlight = false;
       updateCheckPromise = null;
-      lastSignature = '';
-      render();
+      render(true);
     });
 
     return updateCheckPromise;
@@ -1713,8 +1711,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0102) {
-        panel.__razersPokerUpdateClickBound0102 = true;
+      if (!panel.__razersPokerUpdateClickBound0103) {
+        panel.__razersPokerUpdateClickBound0103 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1757,7 +1755,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0102 = true;
+    panel.__razersPokerUpdateClickBound0103 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1839,7 +1837,7 @@
       new URLSearchParams(location.search).get('sid') === 'holdem';
   }
 
-  function render() {
+  function render(force = false) {
     // The advisor is only relevant on Torn's Hold'em page. Keep it hidden
     // everywhere else instead of showing a permanent "Waiting for a table".
     const onPokerPage = isPokerPage();
@@ -1896,7 +1894,7 @@
     const actions = readAdvisorActions(state,root);
     const signature = signatureFor(state,actions);
 
-    if (signature === lastSignature && !panel.dataset.waiting) return;
+    if (signature === lastSignature && !panel.dataset.waiting && !force) return;
 
     lastSignature = signature;
     delete panel.dataset.waiting;
