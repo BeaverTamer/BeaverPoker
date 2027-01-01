@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.13
+// @version      0.10.14
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01013) return;
-  window.__RAZERS_POKER_ASSISTANT_01013 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01014) return;
+  window.__RAZERS_POKER_ASSISTANT_01014 = true;
 
-  const VERSION = '0.10.13';
+  const VERSION = '0.10.14';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1834,8 +1834,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound01013) {
-        panel.__razersPokerUpdateClickBound01013 = true;
+      if (!panel.__razersPokerUpdateClickBound01014) {
+        panel.__razersPokerUpdateClickBound01014 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1940,7 +1940,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound01013 = true;
+    panel.__razersPokerUpdateClickBound01014 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -2524,7 +2524,16 @@
     checkWorkerScriptUpdate(false);
   }
 
-  if (document.body) {
+  // Test-only exports: inactive in normal browser use and never touch Torn controls.
+  if (window.__BEAVER_POKER_TEST_MODE__) {
+    window.__BEAVER_POKER_TEST_HOOKS__ = {
+      money,parseCard,compare,evaluateHand,analyzeDraw,analyzeBoardTexture,
+      streetOf,calculatePotOdds,opponentHandWeight,inferOpponentAction,
+      parseHistoryActionLine,getRiverAggressionContext,
+      classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,
+      loadOpponentDatabase,decide
+    };
+  } else if (document.body) {
     start();
   } else {
     document.addEventListener('DOMContentLoaded',start,{once:true});
