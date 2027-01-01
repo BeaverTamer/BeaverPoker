@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.10
+// @version      0.10.11
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01010) return;
-  window.__RAZERS_POKER_ASSISTANT_01010 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01011) return;
+  window.__RAZERS_POKER_ASSISTANT_01011 = true;
 
-  const VERSION = '0.10.10';
+  const VERSION = '0.10.11';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1427,27 +1427,70 @@
     return rawHitChance * dirtyOutFactor;
   }
 
+  function parseHistoryActionLine(rawLine) {
+    const line = normalizeHistoryLine(rawLine);
+    if (!line) return null;
+    const match = line.match(/^(.+?)\s+(folded|folds|fold|checked|checks|check|called|calls|call|bet|bets|raised|raises|raise|went\s+all[- ]in|is\s+all[- ]in|all[- ]in|shoved|shoves)(?:\s+(?:to\s+)?\$?([\d,.]+\s*[KMB]?))?(?:\s|$)/i);
+    if (!match) return null;
+    const word = match[2].toLowerCase();
+    const action = /fold/.test(word) ? 'fold' :
+      /check/.test(word) ? 'check' :
+      /call/.test(word) ? 'call' :
+      /bet/.test(word) ? 'bet' :
+      /rais/.test(word) ? 'raise' : 'all-in';
+    return {name:clean(match[1]),action,amount:match[3] ? money(match[3]) : null};
+  }
+
   function getRiverAggressionContext(state) {
     const lines = String(state?.history || '').split(/\r?\n/);
-    const opponents = getActiveOpponents(state);
-    const byName = new Map(opponents.filter(player => player?.name).map(player => [String(player.name).toLowerCase(), player]));
     let street = 'preflop';
+    const riverEvents = [];
     const aggressors = new Map();
+    const participants = new Set();
+    let sawRiverBet = false;
+    let raiseAfterBet = false;
+
+    // Parse the hand history itself, not the live roster. A player can be
+    // missing from the DOM roster while their action remains in the hand log.
     for (const rawLine of lines) {
       const line = normalizeHistoryLine(rawLine);
       if (!line) continue;
       const marker = line.match(/^(?:the\s+)?(preflop|flop|turn|river)\b/i);
-      if (marker) { street = marker[1].toLowerCase(); continue; }
+      if (marker) {
+        street = marker[1].toLowerCase();
+        continue;
+      }
       if (street !== 'river') continue;
-      for (const [name, player] of byName) {
-        const observed = classifyObservedAction(line, player.name);
-        if (!observed) continue;
-        if (observed.action === 'raise' || observed.action === 'all-in') aggressors.set(name, {name:player.name, action:observed.action, amount:observed.amount});
-        else aggressors.delete(name);
-        break;
+
+      const event = parseHistoryActionLine(line);
+      if (!event || event.name.toLowerCase() === SELF_NAME.toLowerCase()) continue;
+      riverEvents.push(event);
+      if (event.action !== 'fold' && event.action !== 'check') {
+        participants.add(event.name.toLowerCase());
+      }
+      if (event.action === 'bet') {
+        sawRiverBet = true;
+        aggressors.set(event.name.toLowerCase(), event);
+      } else if (event.action === 'raise' || event.action === 'all-in') {
+        if (sawRiverBet) raiseAfterBet = true;
+        aggressors.set(event.name.toLowerCase(), event);
       }
     }
-    return {aggressors:[...aggressors.values()]};
+
+    const boardTexture = analyzeBoardTexture(state?.community?.cards || []);
+    const raisers = riverEvents.filter(event =>
+      event.action === 'raise' || event.action === 'all-in'
+    );
+    const betters = riverEvents.filter(event => event.action === 'bet');
+    return {
+      riverEvents,
+      aggressors:[...aggressors.values()],
+      raisers,
+      betters,
+      raiseAfterBet,
+      pairedBoard:!!boardTexture.paired,
+      multiwayPressure:participants.size >= 2 && raisers.length > 0
+    };
   }
   function advise(state,hand,draw,street,actions,potOdds,sharedPair,equity) {
     const call = actions.callAmount;
@@ -1460,6 +1503,36 @@
     const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
     const boardTexture = analyzeBoardTexture(state.community?.cards || []);
     const allInOpponents = getActiveOpponents(state).filter(player => player.allIn || inferOpponentAction(player,state)==='all-in').length;
+
+    const riverAggression = street === 'River'
+      ? getRiverAggressionContext(state)
+      : {aggressors:[],raisers:[],betters:[],raiseAfterBet:false,pairedBoard:false,multiwayPressure:false};
+
+    // Critical river protection: paired board + bet/raise sequence + multiple
+    // opponents is too risky for two pair or weaker. The heuristic simulation
+    // cannot overrule this history-based warning.
+    const severeRiverPressure = street === 'River' &&
+      riverAggression.pairedBoard &&
+      riverAggression.raiseAfterBet &&
+      riverAggression.multiwayPressure;
+
+    if (severeRiverPressure && facingBet && cat <= 2) {
+      const names = [...new Set(riverAggression.aggressors.map(item => item.name))].join(', ');
+      if (actions.hasFold) {
+        return decide('FOLD',
+          'HIGH-RISK RIVER: the board is paired and the hand history shows a bet followed by a raise from multiple opponents (' + (names || 'opponents') + '). Two pair or weaker is not safe enough to continue in this multiway line. The opponent model is heuristic; preserve the stack.',
+          'High',actions);
+      }
+      return decide('WAIT',
+        'HIGH-RISK RIVER: a paired board and multiway bet/raise sequence were detected, but the fold control is not confirmed. Waiting for the action controls rather than suggesting a call or raise.',
+        'High',actions);
+    }
+
+    if (severeRiverPressure && !facingBet && !canCheck) {
+      return decide('WAIT',
+        'HIGH-RISK RIVER: the hand history shows a paired board and multiway bet/raise sequence, but the current call/fold controls are not confirmed. Waiting for a reliable action read.',
+        'High',actions);
+    }
 
     // An all-in is a separate decision: use the estimated opponent range and
     // effective call price instead of applying ordinary bet-size heuristics.
@@ -1475,19 +1548,21 @@
       }
     }
 
-    const riverAggression = street === 'River' ? getRiverAggressionContext(state) : {aggressors:[]};
-    // A river raise is materially different from a routine bet. Do not value re-raise marginal made hands.
-    if (facingBet && riverAggression.aggressors.length > 0 && cat <= 3) {
-      const requiredRiverEquity = cat === 3 ? 0.72 : cat === 2 ? 0.68 : 0.78;
+    // Other river raises still require a strict margin; the interval only
+    // captures simulation noise, not uncertainty in the opponent model.
+    if (facingBet && riverAggression.raisers.length > 0 && cat <= 3) {
+      const requiredRiverEquity = cat === 3 ? 0.82 : cat === 2 ? 0.76 : 0.80;
       const verifiedStrongCall = equity && potOdds !== null &&
-        equity.equity >= Math.max(potOdds + 0.12, requiredRiverEquity) &&
+        equity.equity >= Math.max(potOdds + 0.16, requiredRiverEquity) &&
         equity.confidenceLow > potOdds;
       if (verifiedStrongCall) {
-        return decide('CALL', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. The hand clears a strict equity threshold at the verified price; do not re-raise. Opponent ranges remain heuristic.', 'Low',actions);
+        return decide('CALL', 'A river raise is detected in the hand history. The estimate clears a strict equity threshold at a verified price; do not re-raise. Opponent ranges remain heuristic.', 'Low',actions);
       }
-      return decide('FOLD', 'A river raise is detected from ' + riverAggression.aggressors.map(item => item.name).join(', ') + '. Two pair or weaker is not a value-raising hand here. The estimated equity does not clear a strict river-raise threshold with a verified price and sampling margin, so preserve the stack.', 'Medium',actions);
+      if (actions.hasFold) {
+        return decide('FOLD', 'A river raise is detected in the hand history. Two pair or weaker does not clear the conservative river-raise threshold with a sampling margin. Preserve the stack; the opponent model is not calibrated.', 'Medium',actions);
+      }
+      return decide('WAIT', 'A river raise is detected, but the fold control is not confirmed. Waiting rather than recommending a speculative call.', 'Low',actions);
     }
-
 
     // Do not turn an incomplete control read into an automatic fold.
     // A zero call with no detected check/raise control is an unknown action
@@ -1756,8 +1831,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound01010) {
-        panel.__razersPokerUpdateClickBound01010 = true;
+      if (!panel.__razersPokerUpdateClickBound01011) {
+        panel.__razersPokerUpdateClickBound01011 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1822,7 +1897,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound01010 = true;
+    panel.__razersPokerUpdateClickBound01011 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
