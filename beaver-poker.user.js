@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.26
+// @version      0.10.27
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01026) return;
-  window.__RAZERS_POKER_ASSISTANT_01026 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01027) return;
+  window.__RAZERS_POKER_ASSISTANT_01027 = true;
 
-  const VERSION = '0.10.26';
+  const VERSION = '0.10.27';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -209,6 +209,7 @@
     for(const player of state.opponents){if(!player?.name||player.name==='Unknown')continue;const identity=String(player.id||player.name).toLowerCase();knownPlayers.set(identity,{...player,identity});}
     if(!knownPlayers.size)return;
     let street='preflop';const lines=String(state.history).split(/\r?\n/);const newEvents=[];
+    const knownEventIds=new Set(database.eventIds);
     for(let index=0;index<lines.length;index++){
       const line=normalizeHistoryLine(lines[index]);if(!line)continue;
       const marker=line.match(/^(?:the\s+)?(preflop|flop|turn|river)\b/i);
@@ -217,8 +218,8 @@
         const observed=classifyObservedAction(line,player.name);if(!observed)continue;
         const eventId='v2|'+String(state.gameId)+'|'+index+'|'+street+'|'+player.identity+'|'+historyHash(line);
         const legacyEventId=String(state.gameId)+'|'+index+'|'+player.identity+'|'+observed.action;
-        if(database.eventIds.includes(eventId)||database.eventIds.includes(legacyEventId))continue;
-        database.eventIds.push(eventId);newEvents.push({player,identity:player.identity,observed,street,gameId:String(state.gameId)});
+        if(knownEventIds.has(eventId)||knownEventIds.has(legacyEventId))continue;
+        knownEventIds.add(eventId);database.eventIds.push(eventId);newEvents.push({player,identity:player.identity,observed,street,gameId:String(state.gameId)});
       }
     }
     if(!newEvents.length)return;
@@ -1276,67 +1277,18 @@
   // ADVISOR ACTIONS
   // --------------------------------------------------
 
-  function readAdvisorActions(state,root) {
-    const elements = root
-      ? [...root.querySelectorAll('button,[role="button"],.btn___YsLNM')]
-      : [];
-
-    const labels = elements
-      .filter(el =>
-        el.getClientRects().length &&
-        !el.disabled &&
-        el.getAttribute('aria-disabled') !== 'true'
-      )
-      .map(el => clean(el.innerText || el.textContent).toUpperCase())
-      .filter(Boolean);
-
-    const callButton = labels.find(x =>
-      /^CALL(?:\s+ALL[\s-]?IN)?\s+\$?[\d,.]+[KMB]?\b/.test(x)
-    );
-
-    const checkButton = labels.find(x => /^CHECK(?:\s|$)/.test(x));
-    const raiseButton = labels.find(x => /^(?:RAISE|BET)(?:\s|$)/.test(x));
-    const allInButton = labels.find(x => /\bALL[\s-]?IN\b/.test(x));
-    const foldButton = labels.find(x => /^FOLD(?:\s|$)/.test(x));
-
-    const match = callButton?.match(
-      /^CALL(?:\s+ALL[\s-]?IN)?\s+(\$?[\d,.]+[KMB]?)/
-    );
-
-    const domCall = match ? money(match[1]) : null;
-    const readerCall = money(state.actions?.callAmount);
-
-    const callAmount = domCall !== null
-      ? domCall
-      : readerCall !== null ? readerCall : 0;
-
-    const readerActions = (state.actions?.available || [])
-      .map(x => String(x).toUpperCase());
-    const hasSizingPresets = readerActions.some(x => /^(?:MIN|MAX|POT|1\/2|3\/4)$/.test(x));
-    const hasSizingControls = state.actions?.raiseTarget !== null &&
-      state.actions?.raiseTarget !== undefined && hasSizingPresets;
-
-    const hasCall = !!callButton ||
-      readerActions.some(x => /^CALL\s+\$/.test(x));
-
-    const hasCheck = !!checkButton ||
-      readerActions.some(x => /^CHECK(?:\s|$)/.test(x));
-
-    const hasRaise = !!raiseButton || !!allInButton || hasSizingControls ||
-      readerActions.some(x => /^(?:RAISE|BET)(?:\s|$)/.test(x) || /\bALL[\s-]?IN\b/.test(x));
-
-    const hasFold = !!foldButton ||
-      readerActions.some(x => /^FOLD(?:\s|$)/.test(x));
-
+  function readAdvisorActions(state) {
+    // Reuse readState's visible-control scan instead of querying the same
+    // buttons and forcing layout a second time on every refresh.
+    const source = state?.actions || {};
+    const callAmount = money(source.callAmount);
     return {
-      callAmount:Math.max(0,callAmount),
-      hasCall,hasCheck,hasRaise,hasFold,
-      available:[
-        callButton || (hasCall ? 'Call' : null),
-        checkButton || (hasCheck ? 'Check' : null),
-        raiseButton || allInButton || (hasRaise ? 'Raise' : null),
-        foldButton || (hasFold ? 'Fold' : null)
-      ].filter(Boolean)
+      callAmount:callAmount === null ? 0 : Math.max(0,callAmount),
+      hasCall:!!source.hasCall,
+      hasCheck:!!source.hasCheck,
+      hasRaise:!!source.hasRaise,
+      hasFold:!!source.hasFold,
+      available:Array.isArray(source.available) ? source.available : []
     };
   }
 
@@ -2195,9 +2147,10 @@
         // Ignore high-frequency class/ARIA/value churn from the table UI.
         // Structural and text changes are enough to detect cards, actions and history.
         observer.observe(root,{
+          // Ignore characterData churn (notably live timers). Card, action and
+          // history updates arrive as structural node changes.
           childList:true,
-          subtree:true,
-          characterData:true
+          subtree:true
         });
       }
     }
@@ -2230,7 +2183,7 @@
       observeOpponentHistory(state);
     }
 
-    const actions = readAdvisorActions(state,root);
+    const actions = readAdvisorActions(state);
     const signature = signatureFor(state,actions);
 
     if (signature === lastSignature && !panel.dataset.waiting && !force) return;
