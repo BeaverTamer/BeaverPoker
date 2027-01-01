@@ -137,7 +137,7 @@ test('opponent aggression history is sample-size smoothed', () => {
   assert.equal(neutral.confidence, 0);
 
   const { engine: active } = loadEngine();
-  const history = ['The flop', ...Array(40).fill('Alice raised $100')].join('\\n');
+  const history = ['The flop', ...Array(40).fill('Alice raised $100')].join('\n');
   active.observeOpponentHistory({
     gameId: 'aggressive-sample',
     history,
@@ -153,7 +153,7 @@ test('opponent aggression history is sample-size smoothed', () => {
   const { engine: smallSample } = loadEngine();
   smallSample.observeOpponentHistory({
     gameId: 'single-observation',
-    history: 'The flop\\nAlice raised $100',
+    history: 'The flop\nAlice raised $100',
     opponents: [{ id: '123', name: 'Alice' }]
   });
   const oneRead = smallSample.getOpponentTendencies(
@@ -177,7 +177,7 @@ test('observed aggression widens bluff weight while tight history narrows it', (
   const { engine: aggressiveEngine } = loadEngine();
   aggressiveEngine.observeOpponentHistory({
     gameId: 'aggressive-range',
-    history: ['The flop', ...Array(40).fill('Alice raised $100')].join('\\n'),
+    history: ['The flop', ...Array(40).fill('Alice raised $100')].join('\n'),
     opponents: [{ id: '123', name: 'Alice' }]
   });
   const aggressiveRatio =
@@ -188,7 +188,7 @@ test('observed aggression widens bluff weight while tight history narrows it', (
   const { engine: tightEngine } = loadEngine();
   tightEngine.observeOpponentHistory({
     gameId: 'tight-range',
-    history: ['The flop', ...Array(40).fill('Alice checked')].join('\\n'),
+    history: ['The flop', ...Array(40).fill('Alice checked')].join('\n'),
     opponents: [{ id: '123', name: 'Alice' }]
   });
   const tightRatio =
