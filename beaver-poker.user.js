@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.25
+// @version      0.10.26
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01025) return;
-  window.__RAZERS_POKER_ASSISTANT_01025 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01026) return;
+  window.__RAZERS_POKER_ASSISTANT_01026 = true;
 
-  const VERSION = '0.10.25';
+  const VERSION = '0.10.26';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1734,6 +1734,29 @@
       return decide(actions.hasRaise ? 'RAISE' : 'CALL',
         'Flush or full-house strength: play for value instead of passively checking.','High',actions);
     }
+    if (cat === 4 && street === 'River' && facingBet &&
+        riverAggression.raisers.length > 0) {
+      const straightHighCard = Number(hand.score?.[1] || 0);
+      const vulnerableStraight = straightHighCard <= 11;
+      const multiway = getActiveOpponents(state).length >= 2 ||
+        riverAggression.multiwayPressure;
+      if (vulnerableStraight && multiway) {
+        if (potOdds !== null && potOdds <= 0.30) {
+          return decide('CALL',
+            'Lower-end straight facing a river raise in a multiway pot. Do not re-raise for value: higher straights are possible, so continue only at a controlled price.',
+            'Low',actions);
+        }
+        return decide('FOLD',
+          'Lower-end straight facing a river raise in a multiway pot. Higher straights are possible and the price is not small enough to justify continuing.',
+          'Medium',actions);
+      }
+      if (actions.hasFold) {
+        return decide('CALL',
+          'A river raise is already present. Do not re-raise with a straight without a verified range advantage; call only if the price is reasonable.',
+          'Low',actions);
+      }
+    }
+
     if (cat === 4 || cat === 3) {
       if (!facingBet && actions.hasRaise) {
         return decide('RAISE','Straight or three of a kind: make a value bet while weaker hands can still pay.','High',actions);
