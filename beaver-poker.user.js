@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.11
+// @version      0.10.12
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01011) return;
-  window.__RAZERS_POKER_ASSISTANT_01011 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01012) return;
+  window.__RAZERS_POKER_ASSISTANT_01012 = true;
 
-  const VERSION = '0.10.11';
+  const VERSION = '0.10.12';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1463,13 +1463,15 @@
       if (street !== 'river') continue;
 
       const event = parseHistoryActionLine(line);
-      if (!event || event.name.toLowerCase() === SELF_NAME.toLowerCase()) continue;
+      if (!event) continue;
+      const isSelf = event.name.toLowerCase() === SELF_NAME.toLowerCase();
+      if (event.action === 'bet') sawRiverBet = true;
+      if (isSelf) continue;
       riverEvents.push(event);
       if (event.action !== 'fold' && event.action !== 'check') {
         participants.add(event.name.toLowerCase());
       }
       if (event.action === 'bet') {
-        sawRiverBet = true;
         aggressors.set(event.name.toLowerCase(), event);
       } else if (event.action === 'raise' || event.action === 'all-in') {
         if (sawRiverBet) raiseAfterBet = true;
@@ -1514,7 +1516,7 @@
     const severeRiverPressure = street === 'River' &&
       riverAggression.pairedBoard &&
       riverAggression.raiseAfterBet &&
-      riverAggression.multiwayPressure;
+      riverAggression.raisers.length > 0;
 
     if (severeRiverPressure && facingBet && cat <= 2) {
       const names = [...new Set(riverAggression.aggressors.map(item => item.name))].join(', ');
@@ -1831,8 +1833,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound01011) {
-        panel.__razersPokerUpdateClickBound01011 = true;
+      if (!panel.__razersPokerUpdateClickBound01012) {
+        panel.__razersPokerUpdateClickBound01012 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1897,7 +1899,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound01011 = true;
+    panel.__razersPokerUpdateClickBound01012 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
