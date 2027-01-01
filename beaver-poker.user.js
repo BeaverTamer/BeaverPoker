@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.28
+// @version      0.10.29
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01028) return;
-  window.__RAZERS_POKER_ASSISTANT_01028 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01029) return;
+  window.__RAZERS_POKER_ASSISTANT_01029 = true;
 
-  const VERSION = '0.10.28';
+  const VERSION = '0.10.29';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1129,6 +1129,12 @@
     );
   }
 
+  function getAllInOpponents(state) {
+    return getActiveOpponents(state).filter(player =>
+      player.allIn || inferOpponentAction(player,state)==='all-in'
+    );
+  }
+
   function makeDeck(excluded) {
     const suits = ['hearts','diamonds','clubs','spades'];
     const deck = [];
@@ -1544,7 +1550,7 @@
     const opponents = getActiveOpponents(state).length;
     const drawThreshold = drawCallThreshold(draw.outs,street,opponents);
     const boardTexture = analyzeBoardTexture(state.community?.cards || []);
-    const allInOpponents = getActiveOpponents(state).filter(player => player.allIn || inferOpponentAction(player,state)==='all-in').length;
+    const allInOpponents = getAllInOpponents(state).length;
 
     const riverAggression = street === 'River'
       ? getRiverAggressionContext(state)
@@ -2202,8 +2208,33 @@
     const draw = analyzeDraw(hole,board);
     const sharedPair = boardPairInfo(hand,hole,board);
     const potOdds = calculatePotOdds(state,actions);
+
+    // A shove is the one situation where a quick equity estimate is essential
+    // to the decision. Run the bounded 32-sample estimate automatically only
+    // when the hero must respond to an all-in and verified pot odds are present.
+    // Ordinary hands remain simulation-free for mobile performance.
+    const facingAllIn = actions.callAmount > 0 && getAllInOpponents(state).length > 0;
+    if (state.turn.status === 'YOUR TURN' && facingAllIn && potOdds !== null &&
+        equityCacheKey !== signature && equityPendingKey !== signature) {
+      equityPendingKey = signature;
+      const jobToken = ++equityJobToken;
+      estimateEquity(state,() => jobToken !== equityJobToken).then(result => {
+        if (jobToken !== equityJobToken) return;
+        equityCacheKey = signature;
+        equityCacheValue = result;
+        equityPendingKey = '';
+        render(true);
+      }).catch(error => {
+        if (jobToken !== equityJobToken) return;
+        equityCacheKey = signature;
+        equityCacheValue = null;
+        equityPendingKey = '';
+        console.warn('[Beaver Poker] Automatic all-in estimate failed:',error);
+        render(true);
+      });
+    }
+
     const equity = equityCacheKey===signature ? equityCacheValue : null;
-    // Equity is deliberately on-demand; normal advice does not simulate ranges.
 
     let advice;
 
@@ -2619,7 +2650,7 @@
       money,parseCard,compare,evaluateHand,analyzeDraw,analyzeBoardTexture,
       streetOf,calculatePotOdds,opponentHandWeight,inferOpponentAction,
       parseHistoryActionLine,getRiverAggressionContext,
-      classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,getOpponentTendencies,
+      classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,getOpponentTendencies,getAllInOpponents,
       loadOpponentDatabase,recordHandSnapshot,loadHandLogDatabase,handLogDetails,flushHandLogSave,decide
     };
   } else if (document.body) {
