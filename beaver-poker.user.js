@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.4
+// @version      0.9.5
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_094) return;
-  window.__RAZERS_POKER_ASSISTANT_094 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_095) return;
+  window.__RAZERS_POKER_ASSISTANT_095 = true;
 
-  const VERSION = '0.9.4';
+  const VERSION = '0.9.5';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -805,21 +805,37 @@
 
     // Count unique cards, not the sum of overlapping flush and straight outs.
     const combinedOuts = new Set([...flushCards,...straightCards]);
-    const outs = combinedOuts.size;
+    const cleanDrawOuts = combinedOuts.size;
     const flushOuts = flushCards.size;
     const straightOuts = straightCards.size;
+
+    // Overcards are additional improvement paths on the flop. They are not
+    // treated as clean winning outs: discount them heavily because a pair
+    // can still lose to an opponent's made hand or a later redraw.
+    const boardHigh = Math.max(...parsedBoard.map(c => c.rank));
+    const holeRanks = [...new Set(parsedHole.map(c => c.rank)
+      .filter(rank => rank > boardHigh))];
+    const overcardOuts = holeRanks.reduce((total,rank) =>
+      total + 4 - cards.filter(c => c.rank === rank).length,0);
+    const effectiveOuts = cleanDrawOuts +
+      (parsedBoard.length === 3 ? overcardOuts * 0.35 : 0);
     const descriptions = [];
 
     if (flushOuts) descriptions.push('Flush draw ('+flushOuts+' outs)');
     if (straightOuts) descriptions.push('Straight draw ('+straightOuts+' outs)');
+    if (overcardOuts && parsedBoard.length === 3) {
+      descriptions.push('Overcards ('+overcardOuts+' potential outs, discounted)');
+    }
 
     return {
-      text:descriptions.join(' · ') || 'No active flush or straight draw detected',
-      outs,
+      text:descriptions.join(' · ') || 'No active flush, straight, or overcard improvement detected',
+      outs:effectiveOuts,
+      cleanDrawOuts,
+      overcardOuts,
       flushOuts,
       straightOuts,
-      uniqueOuts:outs,
-      overlappingOuts:flushOuts+straightOuts-outs
+      uniqueOuts:cleanDrawOuts,
+      overlappingOuts:flushOuts+straightOuts-cleanDrawOuts
     };
   }
 
@@ -1231,12 +1247,16 @@
     if (!outs || outs <= 0) return 0;
     // On the flop there are two cards to come; on the turn only one.
     const unseen = street === 'Flop' ? 47 : 46;
+    const boundedOuts = Math.min(20,Math.max(0,outs));
     const rawHitChance = street === 'Flop'
-      ? 1 - ((unseen-outs)/unseen)*((unseen-1-outs)/(unseen-1))
-      : outs/unseen;
-    // Discount for dirty/overlapping outs and the extra competition in multiway pots.
-    const opponentFactor = opponents <= 1 ? 0.90 : opponents <= 3 ? 0.80 : 0.70;
-    return rawHitChance * opponentFactor;
+      ? 1 - ((unseen-boundedOuts)/unseen)*
+          ((unseen-1-boundedOuts)/(unseen-1))
+      : boundedOuts/unseen;
+    // Outs already exclude overlap. Apply a modest safety haircut for dirty
+    // outs, but do not arbitrarily reduce the chance of improving just because
+    // more opponents remain; multiway risk belongs in range/equity evaluation.
+    const dirtyOutFactor = opponents >= 4 ? 0.84 : opponents >= 2 ? 0.88 : 0.92;
+    return rawHitChance * dirtyOutFactor;
   }
 
   function advise(state,hand,draw,street,actions,potOdds,sharedPair,equity) {
@@ -1532,8 +1552,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound094) {
-        panel.__razersPokerUpdateClickBound094 = true;
+      if (!panel.__razersPokerUpdateClickBound095) {
+        panel.__razersPokerUpdateClickBound095 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1576,7 +1596,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound094 = true;
+    panel.__razersPokerUpdateClickBound095 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
