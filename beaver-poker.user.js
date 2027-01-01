@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.6
+// @version      0.9.7
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_096) return;
-  window.__RAZERS_POKER_ASSISTANT_096 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_097) return;
+  window.__RAZERS_POKER_ASSISTANT_097 = true;
 
-  const VERSION = '0.9.6';
+  const VERSION = '0.9.7';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -989,44 +989,120 @@
   }
 
   function estimateEquity(state) {
-    const hole=(state.self?.cards||[]).map(parseCard).filter(Boolean),board=(state.community?.cards||[]).map(parseCard).filter(Boolean),opponents=getActiveOpponents(state);
+    const hole=(state.self?.cards||[]).map(parseCard).filter(Boolean);
+    const board=(state.community?.cards||[]).map(parseCard).filter(Boolean);
+    const opponents=getActiveOpponents(state);
     if(hole.length!==2||board.length>5||opponents.length<1||opponents.length>9)return null;
-    const excluded=new Set();for(const c of [...hole,...board]){const k=c.rank+'-'+c.suit;if(excluded.has(k))return null;excluded.add(k);}
-    const missingBoard=5-board.length;if(opponents.length*2+missingBoard>52-excluded.size)return null;
-    const profiles=opponents.map(player=>({player,action:inferOpponentAction(player,state)}));let shares=0,shareSquares=0,wins=0,ties=0,completed=0;
-    const simulations=Math.min(EQUITY_SIMULATIONS,900);
-    for(let sim=0;sim<simulations;sim++){
-      const deck=shuffle(makeDeck(excluded)),opponentHands=[];let valid=true;
-      for(const profile of profiles){
-        if(deck.length<2){valid=false;break;}
-        let chosen=null,bestRace=Infinity;
-        // Exponential-race weighted sampling selects candidate hands with
-        // probability proportional to their action-conditioned likelihood.
-        for(let sample=0;sample<24;sample++){
-          const i=Math.floor(Math.random()*deck.length);
-          let j=Math.floor(Math.random()*(deck.length-1));
-          if(j>=i)j++;
-          const candidate=[deck[i],deck[j]];
-          const weight=opponentHandWeight(candidate,board,profile.action,state,profile.player);
-          const race=-Math.log(Math.max(1e-12,Math.random()))/weight;
-          if(race<bestRace){bestRace=race;chosen=candidate;}
-        }
-        if(!chosen){valid=false;break;}
-        opponentHands.push(chosen);
-        const keys=new Set(chosen.map(c=>c.rank+'-'+c.suit));
-        for(let i=deck.length-1;i>=0;i--){
-          if(keys.has(deck[i].rank+'-'+deck[i].suit))deck.splice(i,1);
+    const excluded=new Set();
+    for(const c of [...hole,...board]){
+      const key=c.rank+'-'+c.suit;
+      if(excluded.has(key))return null;
+      excluded.add(key);
+    }
+    const missingBoard=5-board.length;
+    if(opponents.length*2+missingBoard>52-excluded.size)return null;
+    const profiles=opponents.map(player=>({player,action:inferOpponentAction(player,state)}));
+
+    // Precompute every legal two-card holding and its action-conditioned
+    // likelihood once per decision state, rather than sampling only 24
+    // random candidate holdings per opponent in every simulation.
+    const baseDeck=makeDeck(excluded);
+    const candidateRanges=profiles.map(profile=>{
+      const candidates=[];
+      for(let i=0;i<baseDeck.length;i++){
+        for(let j=i+1;j<baseDeck.length;j++){
+          const first=baseDeck[i],second=baseDeck[j];
+          candidates.push({
+            first,second,
+            firstKey:first.rank+'-'+first.suit,
+            secondKey:second.rank+'-'+second.suit,
+            weight:opponentHandWeight([first,second],board,profile.action,state,profile.player)
+          });
         }
       }
-      if(!valid||deck.length<missingBoard)continue;const runout=[...board,...deck.slice(0,missingBoard)],hero=evaluateHand(hole,runout);if(!hero)continue;
+      return candidates;
+    });
+
+    let shares=0,shareSquares=0,wins=0,ties=0,completed=0;
+    const simulations=Math.min(EQUITY_SIMULATIONS,900);
+    for(let sim=0;sim<simulations;sim++){
+      const deck=shuffle(baseDeck.slice());
+      const available=new Set(deck.map(c=>c.rank+'-'+c.suit));
+      const opponentHands=[];
+      let valid=true;
+      for(const candidates of candidateRanges){
+        let totalWeight=0;
+        for(const candidate of candidates){
+          if(available.has(candidate.firstKey)&&available.has(candidate.secondKey)){
+            totalWeight+=candidate.weight;
+          }
+        }
+        if(!(totalWeight>0)){valid=false;break;}
+        let target=Math.random()*totalWeight;
+        let chosen=null;
+        for(const candidate of candidates){
+          if(!available.has(candidate.firstKey)||!available.has(candidate.secondKey))continue;
+          target-=candidate.weight;
+          if(target<=0){chosen=candidate;break;}
+        }
+        if(!chosen){
+          for(let i=candidates.length-1;i>=0;i--){
+            const candidate=candidates[i];
+            if(available.has(candidate.firstKey)&&available.has(candidate.secondKey)){
+              chosen=candidate;break;
+            }
+          }
+        }
+        if(!chosen){valid=false;break;}
+        opponentHands.push([chosen.first,chosen.second]);
+        available.delete(chosen.firstKey);
+        available.delete(chosen.secondKey);
+      }
+      if(!valid)continue;
+      const remaining=deck.filter(c=>available.has(c.rank+'-'+c.suit));
+      if(remaining.length<missingBoard)continue;
+      shuffle(remaining);
+      const runout=[...board,...remaining.slice(0,missingBoard)];
+      const hero=evaluateHand(hole,runout);
+      if(!hero)continue;
       let bestScore=hero.score,winners=1,heroBest=true;
-      for(const opp of opponentHands){const h=evaluateHand(opp,runout);if(!h)continue;const result=compare(h.score,bestScore);if(result>0){bestScore=h.score;winners=1;heroBest=false;}else if(result===0)winners++;}
-      let simShare=0;if(heroBest){if(winners===1){wins++;simShare=1;}else{ties++;simShare=1/winners;}}shares+=simShare;shareSquares+=simShare*simShare;completed++;
+      for(const opp of opponentHands){
+        const hand=evaluateHand(opp,runout);
+        if(!hand)continue;
+        const result=compare(hand.score,bestScore);
+        if(result>0){bestScore=hand.score;winners=1;heroBest=false;}
+        else if(result===0)winners++;
+      }
+      let simShare=0;
+      if(heroBest){
+        if(winners===1){wins++;simShare=1;}
+        else{ties++;simShare=1/winners;}
+      }
+      shares+=simShare;
+      shareSquares+=simShare*simShare;
+      completed++;
     }
     if(!completed)return null;
-    const equity=shares/completed;const variance=Math.max(0,(shareSquares/completed)-equity*equity);const standardError=Math.sqrt(variance/completed);const confidenceLow=Math.max(0,equity-1.96*standardError);const confidenceHigh=Math.min(1,equity+1.96*standardError);return{equity,standardError,confidenceLow,confidenceHigh,outrightWinRate:wins/completed,tieRate:ties/completed,opponents:opponents.length,simulations:completed,model:'Street-aware weighted opponent range sampling (900-run, 24-candidate)',profiles:profiles.map(p=>({name:p.player.name,action:p.action}))};
+    const equity=shares/completed;
+    const variance=Math.max(0,(shareSquares/completed)-equity*equity);
+    const standardError=Math.sqrt(variance/completed);
+    return{
+      equity,
+      standardError,
+      confidenceLow:Math.max(0,equity-1.96*standardError),
+      confidenceHigh:Math.min(1,equity+1.96*standardError),
+      outrightWinRate:wins/completed,
+      tieRate:ties/completed,
+      opponents:opponents.length,
+      simulations:completed,
+      model:'Full-combination weighted opponent ranges (900-run)',
+      profiles:profiles.map((profile,index)=>({
+        name:profile.player.name,
+        action:profile.action,
+        candidateHands:candidateRanges[index].length
+      }))
+    };
   }
-
   // --------------------------------------------------
   // ADVISOR ACTIONS
   // --------------------------------------------------
@@ -1563,8 +1639,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound096) {
-        panel.__razersPokerUpdateClickBound096 = true;
+      if (!panel.__razersPokerUpdateClickBound097) {
+        panel.__razersPokerUpdateClickBound097 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1607,7 +1683,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound096 = true;
+    panel.__razersPokerUpdateClickBound097 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
