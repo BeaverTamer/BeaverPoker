@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.7
+// @version      0.10.8
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0107) return;
-  window.__RAZERS_POKER_ASSISTANT_0107 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0108) return;
+  window.__RAZERS_POKER_ASSISTANT_0108 = true;
 
-  const VERSION = '0.10.7';
+  const VERSION = '0.10.8';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -50,6 +50,11 @@
   let detailsOpen = false;
   let settingsOpen = false;
   let latestState = null;
+  let equityCacheKey = '';
+  let equityCacheValue = null;
+  let equityPendingKey = '';
+  let equityJobToken = 0;
+  let lastObservedHistoryKey = '';
 
   const clean = value =>
     String(value || '').replace(/\s+/g, ' ').trim();
@@ -1060,7 +1065,7 @@
     return deck;
   }
 
-  function estimateEquity(state) {
+  async function estimateEquity(state,shouldCancel = () => false) {
     const hole=(state.self?.cards||[]).map(parseCard).filter(Boolean);
     const board=(state.community?.cards||[]).map(parseCard).filter(Boolean);
     const opponents=getActiveOpponents(state);
@@ -1098,6 +1103,10 @@
     let shares=0,shareSquares=0,wins=0,ties=0,completed=0;
     const simulations=Math.min(EQUITY_SIMULATIONS,900);
     for(let sim=0;sim<simulations;sim++){
+      if(sim>0 && sim%20===0){
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(shouldCancel())return null;
+      }
       const deck=shuffle(baseDeck.slice());
       const available=new Set(deck.map(c=>c.rank+'-'+c.suit));
       const opponentHands=[];
@@ -1167,7 +1176,7 @@
       tieRate:ties/completed,
       opponents:opponents.length,
       simulations:completed,
-      model:'Full-combination weighted opponent ranges (900-run)',
+      model:'Full-combination weighted opponent ranges (900-run, chunked)',
       profiles:profiles.map((profile,index)=>({
         name:profile.player.name,
         action:profile.action,
@@ -1747,8 +1756,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0107) {
-        panel.__razersPokerUpdateClickBound0107 = true;
+      if (!panel.__razersPokerUpdateClickBound0108) {
+        panel.__razersPokerUpdateClickBound0108 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1812,7 +1821,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0107 = true;
+    panel.__razersPokerUpdateClickBound0108 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1938,6 +1947,11 @@
         `;
       }
       latestState = null;
+      equityJobToken++;
+      equityPendingKey='';
+      equityCacheKey='';
+      equityCacheValue=null;
+      lastObservedHistoryKey='';
       return;
     }
 
@@ -1946,7 +1960,11 @@
 
     latestState = state;
     window.RazersPokerState = state;
-    observeOpponentHistory(state);
+    const observedHistoryKey = String(state.gameId||'')+'|'+String(state.history||'');
+    if(observedHistoryKey!==lastObservedHistoryKey){
+      lastObservedHistoryKey=observedHistoryKey;
+      observeOpponentHistory(state);
+    }
 
     const actions = readAdvisorActions(state,root);
     const signature = signatureFor(state,actions);
@@ -1954,6 +1972,7 @@
     if (signature === lastSignature && !panel.dataset.waiting && !force) return;
 
     lastSignature = signature;
+    if(equityPendingKey && equityPendingKey!==signature){equityJobToken++;equityPendingKey='';}
     delete panel.dataset.waiting;
 
     const hole = state.self?.cards || [];
@@ -1965,11 +1984,31 @@
     const draw = analyzeDraw(hole,board);
     const sharedPair = boardPairInfo(hand,hole,board);
     const potOdds = calculatePotOdds(state,actions);
-    const equity = estimateEquity(state);
+    const equity = equityCacheKey===signature ? equityCacheValue : null;
+    if(equityCacheKey!==signature && equityPendingKey!==signature){
+      equityPendingKey=signature;
+      const jobToken=++equityJobToken;
+      estimateEquity(state,()=>jobToken!==equityJobToken).then(result=>{
+        if(jobToken!==equityJobToken)return;
+        equityCacheKey=signature;
+        equityCacheValue=result;
+        equityPendingKey='';
+        render(true);
+      }).catch(error=>{
+        if(jobToken!==equityJobToken)return;
+        equityCacheKey=signature;
+        equityCacheValue=null;
+        equityPendingKey='';
+        console.warn('[Beaver Poker] Equity calculation failed:',error);
+        render(true);
+      });
+    }
 
     let advice;
 
-    if (state.turn.status !== 'YOUR TURN') {
+    if(equityPendingKey===signature && state.turn.status==='YOUR TURN'){
+      advice = ['WAIT','Calculating hand equity. Hold off on acting until the estimate is ready.','Calculating'];
+    } else if (state.turn.status !== 'YOUR TURN') {
       const reason = state.turn.status === 'WAIT'
         ? 'Waiting for '+state.turn.waitingFor+'. No action is recommended while another player is thinking.'
         : 'It is not possible to confirm that it is your turn. Waiting for reliable turn information.';
