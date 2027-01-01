@@ -130,6 +130,73 @@ test('opponent observations are stored once per history event', () => {
   assert.equal(summary.parsedEvents, 1);
 });
 
+test('opponent aggression history is sample-size smoothed', () => {
+  const { engine: fresh } = loadEngine();
+  const neutral = fresh.getOpponentTendencies({ id: '123' }, ['Ace of hearts', '10 of spades', '9 of spades']);
+  assert.equal(neutral.aggression, 0.25);
+  assert.equal(neutral.confidence, 0);
+
+  const { engine: active } = loadEngine();
+  const history = ['The flop', ...Array(40).fill('Alice raised $100')].join('\\n');
+  active.observeOpponentHistory({
+    gameId: 'aggressive-sample',
+    history,
+    opponents: [{ id: '123', name: 'Alice' }]
+  });
+  const tendency = active.getOpponentTendencies(
+    { id: '123', name: 'Alice' },
+    ['Ace of hearts', '10 of spades', '9 of spades']
+  );
+  assert.ok(tendency.aggression > 0.55);
+  assert.ok(tendency.confidence > 0.70);
+
+  const { engine: smallSample } = loadEngine();
+  smallSample.observeOpponentHistory({
+    gameId: 'single-observation',
+    history: 'The flop\\nAlice raised $100',
+    opponents: [{ id: '123', name: 'Alice' }]
+  });
+  const oneRead = smallSample.getOpponentTendencies(
+    { id: '123', name: 'Alice' },
+    ['Ace of hearts', '10 of spades', '9 of spades']
+  );
+  assert.ok(oneRead.aggression < 0.27, 'one raise should remain close to the neutral prior');
+  assert.ok(oneRead.confidence < 0.07);
+});
+
+test('observed aggression widens bluff weight while tight history narrows it', () => {
+  const board = ['Ace of hearts', '10 of spades', '9 of spades'];
+  const strong = ['10 of clubs', '10 of diamonds'].map(card => card);
+  const weak = ['2 of clubs', '3 of diamonds'].map(card => card);
+
+  const { engine: neutralEngine } = loadEngine();
+  const neutralRatio =
+    neutralEngine.opponentHandWeight(weak, board, 'raise', {}, { id: '123', name: 'Alice' }) /
+    neutralEngine.opponentHandWeight(strong, board, 'raise', {}, { id: '123', name: 'Alice' });
+
+  const { engine: aggressiveEngine } = loadEngine();
+  aggressiveEngine.observeOpponentHistory({
+    gameId: 'aggressive-range',
+    history: ['The flop', ...Array(40).fill('Alice raised $100')].join('\\n'),
+    opponents: [{ id: '123', name: 'Alice' }]
+  });
+  const aggressiveRatio =
+    aggressiveEngine.opponentHandWeight(weak, board, 'raise', {}, { id: '123', name: 'Alice' }) /
+    aggressiveEngine.opponentHandWeight(strong, board, 'raise', {}, { id: '123', name: 'Alice' });
+  assert.ok(aggressiveRatio > neutralRatio);
+
+  const { engine: tightEngine } = loadEngine();
+  tightEngine.observeOpponentHistory({
+    gameId: 'tight-range',
+    history: ['The flop', ...Array(40).fill('Alice checked')].join('\\n'),
+    opponents: [{ id: '123', name: 'Alice' }]
+  });
+  const tightRatio =
+    tightEngine.opponentHandWeight(weak, board, 'raise', {}, { id: '123', name: 'Alice' }) /
+    tightEngine.opponentHandWeight(strong, board, 'raise', {}, { id: '123', name: 'Alice' });
+  assert.ok(tightRatio < neutralRatio);
+});
+
 test('opponent range weights remain positive and finite', () => {
   const { engine } = loadEngine();
   const board = ['Ace of hearts', '10 of spades', '9 of spades'];
