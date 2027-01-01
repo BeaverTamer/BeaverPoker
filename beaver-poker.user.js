@@ -2,12 +2,13 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.0
+// @version      0.10.1
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
+// @grant        GM_openInTab
 // @connect      tornproxy.thebeavertamer.workers.dev
 // @run-at       document-idle
 // ==/UserScript==
@@ -15,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0100) return;
-  window.__RAZERS_POKER_ASSISTANT_0100 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0101) return;
+  window.__RAZERS_POKER_ASSISTANT_0101 = true;
 
-  const VERSION = '0.10.0';
+  const VERSION = '0.10.1';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -250,30 +251,31 @@
       encodeURIComponent(key) + '&t=' + Date.now();
   }
 
-  function openWorkerScriptInstaller(targetWindow) {
+  function openWorkerScriptInstaller() {
     const url = workerScriptInstallerUrl();
     if (!url) {
       updateStatus = 'Save a valid Torn Public Key first.';
-      try { targetWindow?.close(); } catch (_) {}
       lastSignature = '';
       render();
       return false;
     }
     try {
-      if (targetWindow && !targetWindow.closed) {
-        targetWindow.location.replace(url);
+      // Tampermonkey's tab API is more reliable than window.open on mobile.
+      // It avoids creating an about:blank tab that can be popup-blocked.
+      if (typeof GM_openInTab === 'function') {
+        GM_openInTab(url,{active:true,insert:true,setParent:true});
       } else {
-        window.open(url,'_blank','noopener');
+        // Last-resort fallback: navigate this tab instead of failing silently.
+        window.location.assign(url);
       }
       updateStatus = 'Opening the verified Worker installer for v' +
-        latestWorkerVersion + '…';
+        (latestWorkerVersion || VERSION) + '…';
       lastSignature = '';
       render();
       return true;
     } catch (error) {
       updateStatus = 'Could not open the installer: ' +
-        String(error?.message || error) + '. Allow pop-ups and try again.';
-      try { targetWindow?.close(); } catch (_) {}
+        String(error?.message || error) + '. Try opening the installer link directly.';
       lastSignature = '';
       render();
       return false;
@@ -281,25 +283,13 @@
   }
 
   async function handleUpdateButtonClick() {
-    // Open a tab during the user gesture so browser popup protection does not
-    // block navigation after the asynchronous Worker version check.
-    let installTab = null;
     if (latestWorkerVersion && compareVersions(latestWorkerVersion,VERSION) > 0) {
       openWorkerScriptInstaller();
       return;
     }
-    try { installTab = window.open('about:blank','_blank'); } catch (_) {}
-
     const version = await checkWorkerScriptUpdate(true);
     if (version && compareVersions(version,VERSION) > 0) {
-      openWorkerScriptInstaller(installTab);
-      return;
-    }
-    try { if (installTab && !installTab.closed) installTab.close(); } catch (_) {}
-    if (!version && installTab) {
-      updateStatus += ' If needed, check browser pop-up permissions.';
-      lastSignature = '';
-      render();
+      openWorkerScriptInstaller();
     }
   }
 
@@ -1723,8 +1713,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0100) {
-        panel.__razersPokerUpdateClickBound0100 = true;
+      if (!panel.__razersPokerUpdateClickBound0101) {
+        panel.__razersPokerUpdateClickBound0101 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1767,7 +1757,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0100 = true;
+    panel.__razersPokerUpdateClickBound0101 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
