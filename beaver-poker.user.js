@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.19
+// @version      0.10.20
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,16 +16,16 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01019) return;
-  window.__RAZERS_POKER_ASSISTANT_01019 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01020) return;
+  window.__RAZERS_POKER_ASSISTANT_01020 = true;
 
-  const VERSION = '0.10.19';
+  const VERSION = '0.10.20';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
   const PANEL_ID = 'razers-poker-assistant';
   const KEY_PANEL_LAYOUT = 'beaver_poker_panel_layout_v1';
-  const EQUITY_SIMULATIONS = 900;
+  const EQUITY_SIMULATIONS = 120;
   const WORKER_BASE_URL = 'https://tornproxy.thebeavertamer.workers.dev';
   const KEY_PUBLIC = 'razers_poker_public_key';
   let latestWorkerVersion = '';
@@ -1187,9 +1187,9 @@
     });
 
     let shares=0,shareSquares=0,wins=0,ties=0,completed=0;
-    const simulations=Math.min(EQUITY_SIMULATIONS,900);
+    const simulations=Math.min(EQUITY_SIMULATIONS,120);
     for(let sim=0;sim<simulations;sim++){
-      if(sim>0 && sim%20===0){
+      if(sim>0 && sim%10===0){
         await new Promise(resolve=>setTimeout(resolve,0));
         if(shouldCancel())return null;
       }
@@ -1262,7 +1262,7 @@
       tieRate:ties/completed,
       opponents:opponents.length,
       simulations:completed,
-      model:'Full-combination weighted opponent ranges (900-run, chunked)',
+      model:'Full-combination weighted opponent ranges (120-run, chunked)',
       profiles:profiles.map((profile,index)=>({
         name:profile.player.name,
         action:profile.action,
@@ -2216,7 +2216,9 @@
     const sharedPair = boardPairInfo(hand,hole,board);
     const potOdds = calculatePotOdds(state,actions);
     const equity = equityCacheKey===signature ? equityCacheValue : null;
-    if(equityCacheKey!==signature && equityPendingKey!==signature){
+    // Equity is only needed for the hero's decision. Do not burn CPU
+    // repeatedly calculating ranges while another player is acting.
+    if(state.turn.status==='YOUR TURN' && equityCacheKey!==signature && equityPendingKey!==signature){
       equityPendingKey=signature;
       const jobToken=++equityJobToken;
       estimateEquity(state,()=>jobToken!==equityJobToken).then(result=>{
