@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.17
+// @version      0.10.18
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01017) return;
-  window.__RAZERS_POKER_ASSISTANT_01017 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01018) return;
+  window.__RAZERS_POKER_ASSISTANT_01018 = true;
 
-  const VERSION = '0.10.17';
+  const VERSION = '0.10.18';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -105,6 +105,50 @@
     GM_setValue(KEY_PUBLIC, key);
     return key;
   }
+  const KEY_HAND_LOG = 'beaver_poker_hand_logs_v1';
+  const MAX_HAND_LOGS = 120;
+  const MAX_HAND_SNAPSHOTS = 80;
+  const MAX_HAND_LOG_BYTES = 1500000;
+
+  function loadHandLogDatabase() {
+    const value=GM_getValue(KEY_HAND_LOG,null);
+    if(!value||typeof value!=='object'||Number(value.schema)!==1)return {schema:1,hands:[],stats:{recordedHands:0,recordedSnapshots:0,lastRecordedAt:null}};
+    return {schema:1,hands:Array.isArray(value.hands)?value.hands.slice(-MAX_HAND_LOGS):[],stats:{recordedHands:Number(value.stats?.recordedHands)||0,recordedSnapshots:Number(value.stats?.recordedSnapshots)||0,lastRecordedAt:value.stats?.lastRecordedAt||null}};
+  }
+
+  function handLogDetails() {
+    const db=loadHandLogDatabase();
+    return {hands:db.hands.length,snapshots:db.hands.reduce((n,h)=>n+(Array.isArray(h.snapshots)?h.snapshots.length:0),0),recordedHands:db.stats.recordedHands,recordedSnapshots:db.stats.recordedSnapshots,lastRecordedAt:db.stats.lastRecordedAt};
+  }
+
+  function recordHandSnapshot(state,decision) {
+    if(!state?.gameId)return false;
+    const db=loadHandLogDatabase();
+    const handId=String(state.gameId);
+    const now=new Date().toISOString();
+    const players=[...(state.self?[state.self]:[]),...(state.opponents||[])].filter(Boolean).map(p=>({id:p.id||null,name:p.name||'Unknown',stack:p.stack??null,position:p.position||null,roleOrAction:p.roleOrAction||null,folded:!!p.folded,allIn:!!p.allIn,cards:Array.isArray(p.cards)?p.cards.slice():[]}));
+    const history=String(state.history||'').slice(-16000);
+    const snapshot={at:now,street:state.street||null,holeCards:(state.self?.cards||[]).slice(),board:(state.community?.cards||[]).slice(),pot:state.pot??null,potVerified:!!state.potVerified,selfStack:state.self?.stack??null,players,turn:state.turn?{...state.turn}:null,availableActions:(state.actions?.available||[]).slice(),callAmount:state.actions?.callAmount??null,raiseTarget:state.actions?.raiseTarget??null,recommendation:decision?.recommendation||null,potOdds:decision?.potOdds??null,equity:decision?.equity?{equity:decision.equity.equity,confidenceLow:decision.equity.confidenceLow,confidenceHigh:decision.equity.confidenceHigh,simulations:decision.equity.simulations,model:decision.equity.model}:null,handDescription:decision?.handDescription||null};
+    const snapshotKey=historyHash(JSON.stringify({history,street:snapshot.street,holeCards:snapshot.holeCards,board:snapshot.board,pot:snapshot.pot,players:snapshot.players,turn:snapshot.turn,recommendation:snapshot.recommendation,equity:snapshot.equity}));
+    let hand=db.hands.find(item=>String(item.handId)===handId);
+    if(!hand){hand={handId,startedAt:now,updatedAt:now,history,table:{},snapshots:[]};db.hands.push(hand);db.stats.recordedHands++;}
+    hand.updatedAt=now;hand.history=history;hand.table={players:players.map(p=>({id:p.id,name:p.name,position:p.position})),selfId:state.self?.id||null};
+    if(!Array.isArray(hand.snapshots))hand.snapshots=[];
+    if(!hand.snapshots.some(item=>item.key===snapshotKey)){hand.snapshots.push({key:snapshotKey,...snapshot});if(hand.snapshots.length>MAX_HAND_SNAPSHOTS)hand.snapshots=hand.snapshots.slice(-MAX_HAND_SNAPSHOTS);db.stats.recordedSnapshots++;}
+    db.hands=db.hands.slice(-MAX_HAND_LOGS);db.stats.lastRecordedAt=now;
+    let serialized=JSON.stringify(db);
+    while(serialized.length>MAX_HAND_LOG_BYTES&&db.hands.length>1){db.hands.shift();serialized=JSON.stringify(db);}
+    if(serialized.length>MAX_HAND_LOG_BYTES){const newest=db.hands[db.hands.length-1];if(newest){newest.history=String(newest.history||'').slice(-5000);newest.snapshots=newest.snapshots.slice(-20);}}
+    GM_setValue(KEY_HAND_LOG,db);return true;
+  }
+
+  function exportHandLogs() {
+    const db=loadHandLogDatabase();const payload={exportedAt:new Date().toISOString(),application:'Beaver Poker',version:VERSION,...db};
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');
+    link.href=url;link.download='beaver-poker-hand-logs-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    return handLogDetails();
+  }
+
   const KEY_OPPONENT_DB = 'beaver_poker_opponent_db_v1';
   const MAX_STORED_EVENTS = 2400;
   const MAX_STORED_GAMES_PER_PLAYER = 160;
@@ -391,9 +435,7 @@
       active:[...element.classList].some(c => c.includes('active')),
       folded:[...element.classList].some(c => c.includes('folded')) ||
         /\bfold(?:ed)?\b/i.test(roleOrAction),
-      cards:isSelf
-        ? getCardLabels(element.querySelector('.hand___X2Hus'))
-        : [],
+      cards:getCardLabels(isSelf ? element.querySelector('.hand___X2Hus') : element),
       text:clean(rawText)
     };
   }
@@ -2191,6 +2233,8 @@
       );
     }
 
+    recordHandSnapshot(state,{recommendation:{action:advice[0],reason:advice[1],confidence:advice[2]},potOdds,equity,handDescription:describeHand(hand,hole,board)});
+
     const players = state.opponents || [];
 
     const folded = players.filter(isFoldedPlayer).length;
@@ -2392,6 +2436,12 @@
           Copy diagnostics
         </button>
       </div>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button id="razers-poker-export-logs" style="flex:1;padding:7px;cursor:pointer;background:#234b35;color:#fff;border:1px solid #4f8b68;border-radius:5px;font-weight:bold">
+          Export hand logs
+        </button>
+        <span style="flex:1;font-size:10px;color:#aab4c0;align-self:center">${handLogDetails().hands} hands · ${handLogDetails().snapshots} decision snapshots</span>
+      </div>
       <div style="margin-top:6px">
         <button id="razers-poker-clear-db" style="width:100%;padding:7px;cursor:pointer;background:#422b2b;color:#fff;border:1px solid #805050;border-radius:5px">
           Clear local opponent data
@@ -2482,6 +2532,13 @@
         render();
       });
 
+    panel.querySelector('#razers-poker-export-logs')
+      ?.addEventListener('click',() => {
+        try { const details=exportHandLogs();updateStatus='Exported '+details.hands+' hands and '+details.snapshots+' decision snapshots.'; }
+        catch(error) { updateStatus='Hand log export failed: '+String(error?.message||error); }
+        lastSignature='';render();
+      });
+
     panel.querySelector('#razers-poker-clear-db')
       ?.addEventListener('click',() => {
         if (!window.confirm('Clear all locally stored Beaver Poker opponent observations on this device? This cannot be undone.')) return;
@@ -2556,7 +2613,7 @@
       streetOf,calculatePotOdds,opponentHandWeight,inferOpponentAction,
       parseHistoryActionLine,getRiverAggressionContext,
       classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,getOpponentTendencies,
-      loadOpponentDatabase,decide
+      loadOpponentDatabase,recordHandSnapshot,loadHandLogDatabase,handLogDetails,decide
     };
   } else if (document.body) {
     start();
