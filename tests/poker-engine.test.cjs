@@ -132,7 +132,7 @@ test('all-in opponents are detected from live status and hand history', () => {
 test('opponent action matching uses exact player names', () => {
   const { engine } = loadEngine();
   const state = {
-    history: 'The flop\\nJoanne went all-in $5,000',
+    history: 'The flop\nJoanne went all-in $5,000',
     opponents: [
       { name: 'Ann', allIn: false, roleOrAction: 'Thinking' },
       { name: 'Joanne', allIn: false, roleOrAction: 'Thinking' }
@@ -145,7 +145,7 @@ test('opponent action matching uses exact player names', () => {
 test('all-in spot never falls through to an ordinary raise when price or controls are unverified', () => {
   const { engine } = loadEngine();
   const state = {
-    history: 'Game current started\\nThe flop\\nAlice went all-in $5,000',
+    history: 'Game current started\nThe flop\nAlice went all-in $5,000',
     self: { stack: 10000, cards: ['Ace of hearts', 'King of hearts'] },
     opponents: [{ name: 'Alice', allIn: false, roleOrAction: 'Thinking', folded: false }],
     community: { cards: ['10 of hearts', '2 of hearts', 'King of clubs'] },
@@ -270,7 +270,7 @@ test('opponent range weights remain positive and finite', () => {
 test('hand logger records complete history and deduplicated decision snapshots', () => {
   const { engine } = loadEngine();
   const base = {
-    gameId: 'hand-log-001', street: 'flop', history: 'Game hand-log-001 started\\nThe flop\\nAlice bet $500',
+    gameId: 'hand-log-001', street: 'flop', history: 'Game hand-log-001 started\nThe flop\nAlice bet $500',
     self: { id: '4447419', name: 'BeaverTamer', cards: ['Ace of hearts', 'King of hearts'], stack: 9500 },
     opponents: [{ id: '123', name: 'Alice', stack: 9000, position: 'button', roleOrAction: 'bet $500' }],
     community: { cards: ['Queen of hearts', '10 of hearts', '2 of clubs'] },
@@ -284,7 +284,7 @@ test('hand logger records complete history and deduplicated decision snapshots',
   assert.equal(details.hands, 1);
   assert.equal(details.snapshots, 1, 'unchanged observations should not duplicate');
 
-  const next = { ...base, history: base.history + '\\nThe turn\\nAlice checked', street: 'turn', community: { cards: [...base.community.cards, '3 of spades'] } };
+  const next = { ...base, history: base.history + '\nThe turn\nAlice checked', street: 'turn', community: { cards: [...base.community.cards, '3 of spades'] } };
   engine.recordHandSnapshot(next, { ...decision, recommendation: { action: 'RAISE', reason: 'Improved equity', confidence: 'High' } });
   details = engine.handLogDetails();
   assert.equal(details.hands, 1, 'the same game ID updates one hand record');
