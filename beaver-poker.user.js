@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.27
+// @version      0.10.28
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01027) return;
-  window.__RAZERS_POKER_ASSISTANT_01027 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01028) return;
+  window.__RAZERS_POKER_ASSISTANT_01028 = true;
 
-  const VERSION = '0.10.27';
+  const VERSION = '0.10.28';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -2144,12 +2144,13 @@
 
       if (root) {
         observer = new MutationObserver(scheduleRender);
-        // Ignore high-frequency class/ARIA/value churn from the table UI.
-        // Structural and text changes are enough to detect cards, actions and history.
+        // Torn updates cards, turn text and button availability in-place.
+        // Watch only relevant mutation classes; avoid layout/class churn.
         observer.observe(root,{
-          // Ignore characterData churn (notably live timers). Card, action and
-          // history updates arrive as structural node changes.
           childList:true,
+          characterData:true,
+          attributes:true,
+          attributeFilter:['aria-label','disabled','aria-disabled'],
           subtree:true
         });
       }
