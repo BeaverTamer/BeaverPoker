@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.23
+// @version      0.10.24
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,16 +16,16 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01023) return;
-  window.__RAZERS_POKER_ASSISTANT_01023 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01024) return;
+  window.__RAZERS_POKER_ASSISTANT_01024 = true;
 
-  const VERSION = '0.10.23';
+  const VERSION = '0.10.24';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
   const PANEL_ID = 'razers-poker-assistant';
   const KEY_PANEL_LAYOUT = 'beaver_poker_panel_layout_v1';
-  const EQUITY_SIMULATIONS = 120;
+  const EQUITY_SIMULATIONS = 32;
   const WORKER_BASE_URL = 'https://tornproxy.thebeavertamer.workers.dev';
   const KEY_PUBLIC = 'razers_poker_public_key';
   let latestWorkerVersion = '';
@@ -1166,28 +1166,30 @@
     if(opponents.length*2+missingBoard>52-excluded.size)return null;
     const profiles=opponents.map(player=>({player,action:inferOpponentAction(player,state)}));
 
-    // Precompute every legal two-card holding and its action-conditioned
-    // likelihood once per decision state, rather than sampling only 24
-    // random candidate holdings per opponent in every simulation.
+    // Keep opponent-range preparation bounded. Evaluating every possible
+    // two-card holding for every opponent on each decision was a major CPU
+    // hotspot. A small weighted candidate pool is sufficient for a live hint.
     const baseDeck=makeDeck(excluded);
     const candidateRanges=profiles.map(profile=>{
       const candidates=[];
-      for(let i=0;i<baseDeck.length;i++){
-        for(let j=i+1;j<baseDeck.length;j++){
-          const first=baseDeck[i],second=baseDeck[j];
-          candidates.push({
-            first,second,
-            firstKey:first.rank+'-'+first.suit,
-            secondKey:second.rank+'-'+second.suit,
-            weight:opponentHandWeight([first,second],board,profile.action,state,profile.player)
-          });
-        }
+      const poolSize=Math.min(48,Math.max(0,baseDeck.length*(baseDeck.length-1)/2));
+      for(let sample=0;sample<poolSize;sample++){
+        const i=Math.floor(Math.random()*baseDeck.length);
+        let j=Math.floor(Math.random()*(baseDeck.length-1));
+        if(j>=i)j++;
+        const first=baseDeck[i],second=baseDeck[j];
+        candidates.push({
+          first,second,
+          firstKey:first.rank+'-'+first.suit,
+          secondKey:second.rank+'-'+second.suit,
+          weight:opponentHandWeight([first,second],board,profile.action,state,profile.player)
+        });
       }
       return candidates;
     });
 
     let shares=0,shareSquares=0,wins=0,ties=0,completed=0;
-    const simulations=Math.min(EQUITY_SIMULATIONS,120);
+    const simulations=Math.min(EQUITY_SIMULATIONS,32);
     for(let sim=0;sim<simulations;sim++){
       if(sim>0 && sim%10===0){
         await new Promise(resolve=>setTimeout(resolve,0));
@@ -1262,7 +1264,7 @@
       tieRate:ties/completed,
       opponents:opponents.length,
       simulations:completed,
-      model:'Full-combination weighted opponent ranges (120-run, chunked)',
+      model:'Sampled weighted opponent ranges (32-run, lightweight estimate)',
       profiles:profiles.map((profile,index)=>({
         name:profile.player.name,
         action:profile.action,
@@ -2167,12 +2169,12 @@
 
       if (root) {
         observer = new MutationObserver(scheduleRender);
+        // Ignore high-frequency class/ARIA/value churn from the table UI.
+        // Structural and text changes are enough to detect cards, actions and history.
         observer.observe(root,{
           childList:true,
           subtree:true,
-          characterData:true,
-          attributes:true,
-          attributeFilter:['class','aria-label','value']
+          characterData:true
         });
       }
     }
@@ -2616,7 +2618,7 @@
     setTimeout(() => {
       queued = false;
       render();
-    },75);
+    },200);
   }
 
   function start() {
