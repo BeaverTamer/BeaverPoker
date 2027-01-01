@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.6
+// @version      0.10.7
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_0106) return;
-  window.__RAZERS_POKER_ASSISTANT_0106 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0107) return;
+  window.__RAZERS_POKER_ASSISTANT_0107 = true;
 
-  const VERSION = '0.10.6';
+  const VERSION = '0.10.7';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1747,8 +1747,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound0106) {
-        panel.__razersPokerUpdateClickBound0106 = true;
+      if (!panel.__razersPokerUpdateClickBound0107) {
+        panel.__razersPokerUpdateClickBound0107 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1789,8 +1789,8 @@
     const mobileStyle = document.createElement('style');
     mobileStyle.id = 'razers-poker-mobile-style';
     mobileStyle.textContent = `
-      @media (max-width: 600px) {
-        #razers-poker-assistant { left:6px!important; right:6px!important; top:auto!important; bottom:6px!important; width:auto!important; min-width:0!important; min-height:0!important; max-width:none!important; max-height:38vh!important; resize:none!important; padding:8px!important; border-radius:9px!important; font-size:12px!important; line-height:1.35!important; overflow:auto!important; }
+      @media (max-width: 900px) {
+        #razers-poker-assistant { left:6px!important; right:6px!important; top:auto!important; bottom:6px!important; width:auto!important; min-width:0!important; min-height:0!important; max-width:none!important; max-height:34vh!important; resize:none!important; padding:8px!important; border-radius:9px!important; font-size:12px!important; line-height:1.35!important; overflow:auto!important; }
         #razers-poker-assistant[data-mobile-expanded="1"] { max-height:72vh!important; }
         #razers-poker-assistant [data-mobile-keep] { display:block!important; }
         #razers-poker-assistant [data-mobile-keep="grid"] { display:grid!important; }
@@ -1812,7 +1812,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound0106 = true;
+    panel.__razersPokerUpdateClickBound0107 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
