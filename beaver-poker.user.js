@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.20
+// @version      0.10.21
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01020) return;
+  if (window.__RAZERS_POKER_ASSISTANT_01021) return;
   window.__RAZERS_POKER_ASSISTANT_01020 = true;
 
-  const VERSION = '0.10.20';
+  const VERSION = '0.10.21';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -1795,13 +1795,21 @@
       if (!facingBet) {
         return decide('CHECK','The pair is on the board; your private cards only improve the kickers.','Medium',actions);
       }
+      // A shared board pair does not erase a real draw. Evaluate the draw
+      // before defaulting to a kicker-only fold; multiway equity is noisy.
+      if (draw.outs >= 8 && potOdds !== null && potOdds <= drawThreshold) {
+        return decide('CALL','Shared board pair, but the flush/straight draw has enough improvement potential for this verified price. The draw outs may be dirty multiway.','Low',actions);
+      }
+      if (draw.outs >= 8 && potOdds !== null && potOdds <= drawThreshold + 0.04) {
+        return decide('FOLD','Shared board pair with a draw: the price is just above the discounted draw threshold. This is marginal because outs and opponent ranges are uncertain.','MARGINAL',actions);
+      }
       if (equity && potOdds !== null && equity.equity >= potOdds + 0.04) {
         return decide('CALL','Your simulated share of the pot clears the verified price with a small margin.','Low',actions);
       }
       if (potOdds !== null && potOdds <= 0.10) {
         return decide('CALL','Shared board pair, but the call is small enough to continue for kicker value.','Low',actions);
       }
-      return decide('FOLD','Shared board pair and no reliable kicker edge is established at this price.','Low',actions);
+      return decide('FOLD','Shared board pair and no reliable kicker or draw edge is established at this price.','Low',actions);
     }
     if (cat === 1) {
       const pairRank = hand.score[1];
