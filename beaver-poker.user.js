@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.8
+// @version      0.9.9
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_098) return;
-  window.__RAZERS_POKER_ASSISTANT_098 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_099) return;
+  window.__RAZERS_POKER_ASSISTANT_099 = true;
 
-  const VERSION = '0.9.8';
+  const VERSION = '0.9.9';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -118,25 +118,12 @@
     GM_setValue(KEY_OPPONENT_DB, database);
   }
 
-  function regexEscape(value) {
-    return String(value).replace(/[.*+?^\${}()|[\]\\]/g, '\\  function savePublicKey(value) {
-    const key = String(value || '').trim();
-    if (key && !/^[A-Za-z0-9]{16,32}$/.test(key)) {
-      throw new Error('The Torn Public Key must be 16–32 letters or numbers.');
-    }
-    GM_setValue(KEY_PUBLIC, key);
-    return key;
-  }');
-  }
-
   function classifyObservedAction(line,name) {
     if (!name) return null;
-    const pattern = new RegExp(
-      '^\\s*[*•]?\\s*'+regexEscape(name)+
-      '\\s+(folded|folds|checked|checks|called|calls|bet|bets|raised|raises|went all[- ]in|is all[- ]in|shoved|shoves)(?:\\s+(?:to\\s+)?\\$?([\\d,.]+[KMB]?))?',
-      'i'
-    );
-    const match=String(line||'').match(pattern);
+    const normalized=String(line||'').trim().replace(/^[*•]\s*/,'');
+    if(normalized.slice(0,name.length).toLowerCase()!==String(name).toLowerCase())return null;
+    const remainder=normalized.slice(name.length).trimStart();
+    const match=remainder.match(/^(folded|folds|checked|checks|called|calls|bet|bets|raised|raises|went all[- ]in|is all[- ]in|shoved|shoves)(?:\s+(?:to\s+)?\$?([\d,.]+[KMB]?))?/i);
     if(!match)return null;
     const word=match[1].toLowerCase();
     const action=/fold/.test(word)?'fold':
@@ -1755,8 +1742,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound098) {
-        panel.__razersPokerUpdateClickBound098 = true;
+      if (!panel.__razersPokerUpdateClickBound099) {
+        panel.__razersPokerUpdateClickBound099 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1799,7 +1786,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound098 = true;
+    panel.__razersPokerUpdateClickBound099 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
