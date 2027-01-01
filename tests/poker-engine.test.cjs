@@ -105,7 +105,7 @@ test('history parser extracts river raises and paired-board pressure', () => {
       'The river',
       'VideoLegend bet $200,000',
       'Stiek-A-Licious raised $93,031'
-    ].join('\\n'),
+    ].join('\n'),
     community: { cards: [
       'Ace of clubs', '10 of spades', '9 of spades', '6 of spades', '9 of clubs'
     ] }
