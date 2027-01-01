@@ -115,6 +115,20 @@ test('history parser extracts river raises and paired-board pressure', () => {
   assert.equal(context.raisers.length, 1);
 });
 
+test('all-in opponents are detected from live status and hand history', () => {
+  const { engine } = loadEngine();
+  const state = {
+    history: 'The preflop\nAlice went all-in $5,000\nBob folded',
+    opponents: [
+      { id: '123', name: 'Alice', allIn: false, roleOrAction: 'Thinking' },
+      { id: '456', name: 'Bob', folded: true, roleOrAction: 'Folded' },
+      { id: '789', name: 'Carol', allIn: true, roleOrAction: 'All-In' }
+    ]
+  };
+  const allIns = engine.getAllInOpponents(state);
+  assert.deepEqual(Array.from(allIns, player => player.name), ['Alice', 'Carol']);
+});
+
 test('opponent observations are stored once per history event', () => {
   const { engine } = loadEngine();
   const state = {
