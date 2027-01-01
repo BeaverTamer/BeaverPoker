@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.9.5
+// @version      0.9.6
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -15,10 +15,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_095) return;
-  window.__RAZERS_POKER_ASSISTANT_095 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_096) return;
+  window.__RAZERS_POKER_ASSISTANT_096 = true;
 
-  const VERSION = '0.9.5';
+  const VERSION = '0.9.6';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -815,8 +815,18 @@
     const boardHigh = Math.max(...parsedBoard.map(c => c.rank));
     const holeRanks = [...new Set(parsedHole.map(c => c.rank)
       .filter(rank => rank > boardHigh))];
-    const overcardOuts = holeRanks.reduce((total,rank) =>
-      total + 4 - cards.filter(c => c.rank === rank).length,0);
+    // Build actual overcard candidates and exclude cards already counted
+    // as flush or straight outs. One physical card can only be one out.
+    const overcardCards = new Set();
+    for (const rank of holeRanks) {
+      for (const suit of ['hearts','diamonds','clubs','spades']) {
+        const key = rank+'-'+suit;
+        if (!known.has(key) && !combinedOuts.has(key)) {
+          overcardCards.add(key);
+        }
+      }
+    }
+    const overcardOuts = overcardCards.size;
     const effectiveOuts = cleanDrawOuts +
       (parsedBoard.length === 3 ? overcardOuts * 0.35 : 0);
     const descriptions = [];
@@ -1199,11 +1209,12 @@
       ? actions.callAmount/stack
       : null;
 
-    // Require a conservative edge that grows with Monte Carlo uncertainty.
-    // This interval reflects sampling noise only; heuristic ranges add further uncertainty.
+    // Keep a modest edge for simulation noise without stacking an excessive
+    // fixed penalty on top of pot odds. The displayed interval is sampling-only;
+    // opponent-range uncertainty is not captured by this calculation.
     const samplingMargin = Number.isFinite(equity.standardError)
       ? 1.96 * equity.standardError : 0.04;
-    let requiredEquity = potOdds + Math.max(0.05,samplingMargin+0.03);
+    let requiredEquity = potOdds + Math.max(0.025,samplingMargin*0.75+0.015);
 
     // A call committing a large portion of the stack needs more caution.
     if (stackRatio !== null && stackRatio > 0.30) {
@@ -1218,7 +1229,7 @@
         'CALL',
         'Estimated equity is '+(actualEquity*100).toFixed(1)+
         '%, above the '+(potOdds*100).toFixed(1)+
-        '% break-even threshold after a sampling-uncertainty buffer. The opponent ranges remain heuristic.',
+        '% break-even threshold after a modest sampling-uncertainty buffer. Opponent-range uncertainty is not included in the interval.',
         equity.opponents >= 4 ? 'Low' : 'Medium',
         actions
       );
@@ -1227,7 +1238,7 @@
     if (actualEquity >= potOdds && actualEquity < requiredEquity) {
       return decide(
         'FOLD',
-        'Mathematically close: estimated equity is above break-even but does not clear the safety margin. Strategically marginal because opponent ranges are unknown.',
+        'Mathematically close: estimated equity is above break-even but does not clear the conservative edge threshold. This is a close, model-sensitive decision; opponent ranges are not calibrated.',
         'MARGINAL',
         actions
       );
@@ -1552,8 +1563,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound095) {
-        panel.__razersPokerUpdateClickBound095 = true;
+      if (!panel.__razersPokerUpdateClickBound096) {
+        panel.__razersPokerUpdateClickBound096 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1596,7 +1607,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound095 = true;
+    panel.__razersPokerUpdateClickBound096 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
@@ -1813,7 +1824,7 @@
       : (potOdds*100).toFixed(1)+'%';
 
     const equityDisplay = equity
-      ? (equity.equity*100).toFixed(1)+'% ('+(equity.confidenceLow*100).toFixed(1)+'–'+(equity.confidenceHigh*100).toFixed(1)+'% sampling interval)'
+      ? (equity.equity*100).toFixed(1)+'% ('+(equity.confidenceLow*100).toFixed(1)+'–'+(equity.confidenceHigh*100).toFixed(1)+'% sampling-only interval)'
       : 'Unavailable';
     const texture = analyzeBoardTexture(board);
     const actionAmount = suggestedActionAmount(
