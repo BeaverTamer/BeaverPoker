@@ -23,7 +23,7 @@
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
   const PANEL_ID = 'razers-poker-assistant';
-  const EQUITY_SIMULATIONS = 500;
+  const EQUITY_SIMULATIONS = 900;
   const WORKER_BASE_URL = 'https://tornproxy.thebeavertamer.workers.dev';
   const KEY_PUBLIC = 'razers_poker_public_key';
   let latestWorkerVersion = '';
