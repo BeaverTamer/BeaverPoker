@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.29
+// @version      0.10.30
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01029) return;
-  window.__RAZERS_POKER_ASSISTANT_01029 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01030) return;
+  window.__RAZERS_POKER_ASSISTANT_01030 = true;
 
-  const VERSION = '0.10.29';
+  const VERSION = '0.10.30';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -2306,6 +2306,17 @@
     const actionAmount = suggestedActionAmount(
       state,hand,draw,street,actions,advice,equity,texture
     );
+    // When the suggested total equals the amount required to call, show
+    // the action rather than repeating the same dollar amount.
+    const callCommitment = Math.min(
+      Math.max(0,Number(actions.callAmount)||0),
+      getStack(state) ?? Math.max(0,Number(actions.callAmount)||0)
+    );
+    const actionAmountDisplay = actions.hasCall && callCommitment > 0 &&
+      actionAmount.amount !== null &&
+      Math.round(actionAmount.amount) === Math.round(callCommitment)
+        ? 'CALL'
+        : formatMoneyAmount(actionAmount.amount);
 
     const parsedHole = hole.map(parseCard).filter(Boolean);
     const bestHandDisplay = !hand && street === 'Preflop' &&
@@ -2331,7 +2342,7 @@
       <div data-mobile-keep="amount" style="background:#202831;padding:9px;border-radius:6px;margin:8px 0">
         <div style="font-size:10px;color:#a9c6df">SUGGESTED ACTION AMOUNT</div>
         <div style="font-size:20px;font-weight:bold;color:#9ed2a8;margin-top:2px">
-          ${escapeHTML(formatMoneyAmount(actionAmount.amount))}
+          ${escapeHTML(actionAmountDisplay)}
         </div>
         <div style="font-size:10px;color:#aab4c0">${escapeHTML(actionAmount.label)}</div>
       </div>
