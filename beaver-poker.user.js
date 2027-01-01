@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.18
+// @version      0.10.19
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01018) return;
-  window.__RAZERS_POKER_ASSISTANT_01018 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01019) return;
+  window.__RAZERS_POKER_ASSISTANT_01019 = true;
 
-  const VERSION = '0.10.18';
+  const VERSION = '0.10.19';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -106,14 +106,29 @@
     return key;
   }
   const KEY_HAND_LOG = 'beaver_poker_hand_logs_v1';
-  const MAX_HAND_LOGS = 120;
-  const MAX_HAND_SNAPSHOTS = 80;
-  const MAX_HAND_LOG_BYTES = 1500000;
+  const MAX_HAND_LOGS = 60;
+  const MAX_HAND_SNAPSHOTS = 24;
+  const MAX_HAND_LOG_BYTES = 600000;
+  let handLogDatabaseCache = null;
+  let handLogPersistTimer = null;
 
   function loadHandLogDatabase() {
+    if(handLogDatabaseCache)return handLogDatabaseCache;
     const value=GM_getValue(KEY_HAND_LOG,null);
-    if(!value||typeof value!=='object'||Number(value.schema)!==1)return {schema:1,hands:[],stats:{recordedHands:0,recordedSnapshots:0,lastRecordedAt:null}};
-    return {schema:1,hands:Array.isArray(value.hands)?value.hands.slice(-MAX_HAND_LOGS):[],stats:{recordedHands:Number(value.stats?.recordedHands)||0,recordedSnapshots:Number(value.stats?.recordedSnapshots)||0,lastRecordedAt:value.stats?.lastRecordedAt||null}};
+    handLogDatabaseCache=(!value||typeof value!=='object'||Number(value.schema)!==1)
+      ? {schema:1,hands:[],stats:{recordedHands:0,recordedSnapshots:0,lastRecordedAt:null}}
+      : {schema:1,hands:Array.isArray(value.hands)?value.hands.slice(-MAX_HAND_LOGS):[],stats:{recordedHands:Number(value.stats?.recordedHands)||0,recordedSnapshots:Number(value.stats?.recordedSnapshots)||0,lastRecordedAt:value.stats?.lastRecordedAt||null}};
+    return handLogDatabaseCache;
+  }
+
+  function flushHandLogSave() {
+    if(handLogPersistTimer!==null){clearTimeout(handLogPersistTimer);handLogPersistTimer=null;}
+    if(handLogDatabaseCache)GM_setValue(KEY_HAND_LOG,handLogDatabaseCache);
+  }
+
+  function scheduleHandLogSave() {
+    if(handLogPersistTimer!==null)return;
+    handLogPersistTimer=setTimeout(()=>{handLogPersistTimer=null;if(handLogDatabaseCache)GM_setValue(KEY_HAND_LOG,handLogDatabaseCache);},600);
   }
 
   function handLogDetails() {
@@ -126,7 +141,7 @@
     const db=loadHandLogDatabase();
     const handId=String(state.gameId);
     const now=new Date().toISOString();
-    const players=[...(state.self?[state.self]:[]),...(state.opponents||[])].filter(Boolean).map(p=>({id:p.id||null,name:p.name||'Unknown',stack:p.stack??null,position:p.position||null,roleOrAction:p.roleOrAction||null,folded:!!p.folded,allIn:!!p.allIn,cards:Array.isArray(p.cards)?p.cards.slice():[]}));
+    const players=[...(state.self?[state.self]:[]),...(state.opponents||[])].filter(Boolean).map(p=>({id:p.id||null,name:p.name||'Unknown',stack:p.stack??null,position:p.position||null,roleOrAction:p.roleOrAction||null,folded:!!p.folded,allIn:!!p.allIn}));
     const history=String(state.history||'').slice(-16000);
     const snapshot={at:now,street:state.street||null,holeCards:(state.self?.cards||[]).slice(),board:(state.community?.cards||[]).slice(),pot:state.pot??null,potVerified:!!state.potVerified,selfStack:state.self?.stack??null,players,turn:state.turn?{...state.turn}:null,availableActions:(state.actions?.available||[]).slice(),callAmount:state.actions?.callAmount??null,raiseTarget:state.actions?.raiseTarget??null,recommendation:decision?.recommendation||null,potOdds:decision?.potOdds??null,equity:decision?.equity?{equity:decision.equity.equity,confidenceLow:decision.equity.confidenceLow,confidenceHigh:decision.equity.confidenceHigh,simulations:decision.equity.simulations,model:decision.equity.model}:null,handDescription:decision?.handDescription||null};
     const snapshotKey=historyHash(JSON.stringify({history,street:snapshot.street,holeCards:snapshot.holeCards,board:snapshot.board,pot:snapshot.pot,selfStack:snapshot.selfStack,players:snapshot.players,turn:snapshot.turn,availableActions:snapshot.availableActions,callAmount:snapshot.callAmount,raiseTarget:snapshot.raiseTarget,recommendation:snapshot.recommendation,potOdds:snapshot.potOdds,equity:snapshot.equity}));
@@ -134,15 +149,18 @@
     if(!hand){hand={handId,startedAt:now,updatedAt:now,history,table:{},snapshots:[]};db.hands.push(hand);db.stats.recordedHands++;}
     hand.updatedAt=now;hand.history=history;hand.table={players:players.map(p=>({id:p.id,name:p.name,position:p.position})),selfId:state.self?.id||null};
     if(!Array.isArray(hand.snapshots))hand.snapshots=[];
-    if(!hand.snapshots.some(item=>item.key===snapshotKey)){hand.snapshots.push({key:snapshotKey,...snapshot});if(hand.snapshots.length>MAX_HAND_SNAPSHOTS)hand.snapshots=hand.snapshots.slice(-MAX_HAND_SNAPSHOTS);db.stats.recordedSnapshots++;}
+    if(!hand.snapshots.some(item=>item.key===snapshotKey)){
+      hand.snapshots.push({key:snapshotKey,...snapshot});
+      if(hand.snapshots.length>MAX_HAND_SNAPSHOTS)hand.snapshots=hand.snapshots.slice(-MAX_HAND_SNAPSHOTS);
+      db.stats.recordedSnapshots++;
+    } else { return true; }
     db.hands=db.hands.slice(-MAX_HAND_LOGS);db.stats.lastRecordedAt=now;
-    let serialized=JSON.stringify(db);
-    while(serialized.length>MAX_HAND_LOG_BYTES&&db.hands.length>1){db.hands.shift();serialized=JSON.stringify(db);}
-    if(serialized.length>MAX_HAND_LOG_BYTES){const newest=db.hands[db.hands.length-1];if(newest){newest.history=String(newest.history||'').slice(-5000);newest.snapshots=newest.snapshots.slice(-20);}}
-    GM_setValue(KEY_HAND_LOG,db);return true;
+    while(JSON.stringify(db).length>MAX_HAND_LOG_BYTES&&db.hands.length>1)db.hands.shift();
+    scheduleHandLogSave();return true;
   }
 
   function exportHandLogs() {
+    flushHandLogSave();
     const db=loadHandLogDatabase();const payload={exportedAt:new Date().toISOString(),application:'Beaver Poker',version:VERSION,...db};
     const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');
     link.href=url;link.download='beaver-poker-hand-logs-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -435,7 +453,7 @@
       active:[...element.classList].some(c => c.includes('active')),
       folded:[...element.classList].some(c => c.includes('folded')) ||
         /\bfold(?:ed)?\b/i.test(roleOrAction),
-      cards:getCardLabels(isSelf ? element.querySelector('.hand___X2Hus') : element),
+      cards:isSelf ? getCardLabels(element.querySelector('.hand___X2Hus')) : [],
       text:clean(rawText)
     };
   }
@@ -2613,7 +2631,7 @@
       streetOf,calculatePotOdds,opponentHandWeight,inferOpponentAction,
       parseHistoryActionLine,getRiverAggressionContext,
       classifyObservedAction,observeOpponentHistory,opponentDatabaseDetails,getOpponentTendencies,
-      loadOpponentDatabase,recordHandSnapshot,loadHandLogDatabase,handLogDetails,decide
+      loadOpponentDatabase,recordHandSnapshot,loadHandLogDatabase,handLogDetails,flushHandLogSave,decide
     };
   } else if (document.body) {
     start();
