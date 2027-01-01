@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Beaver Poker
 // @namespace    RazersPoker
-// @version      0.10.24
+// @version      0.10.25
 // @description  Unified read-only Torn Texas Hold'em reader and advisor
 // @match        https://www.torn.com/*
 // @grant        GM_getValue
@@ -16,10 +16,10 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_01024) return;
-  window.__RAZERS_POKER_ASSISTANT_01024 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_01025) return;
+  window.__RAZERS_POKER_ASSISTANT_01025 = true;
 
-  const VERSION = '0.10.24';
+  const VERSION = '0.10.25';
   const SELF_ID = '4447419';
   const SELF_NAME = 'BeaverTamer';
   const ROOT_SELECTOR = '.holdemWrapper___LdvNu';
@@ -2226,32 +2226,11 @@
     const sharedPair = boardPairInfo(hand,hole,board);
     const potOdds = calculatePotOdds(state,actions);
     const equity = equityCacheKey===signature ? equityCacheValue : null;
-    // Equity is only needed for the hero's decision. Do not burn CPU
-    // repeatedly calculating ranges while another player is acting.
-    if(state.turn.status==='YOUR TURN' && equityCacheKey!==signature && equityPendingKey!==signature){
-      equityPendingKey=signature;
-      const jobToken=++equityJobToken;
-      estimateEquity(state,()=>jobToken!==equityJobToken).then(result=>{
-        if(jobToken!==equityJobToken)return;
-        equityCacheKey=signature;
-        equityCacheValue=result;
-        equityPendingKey='';
-        render(true);
-      }).catch(error=>{
-        if(jobToken!==equityJobToken)return;
-        equityCacheKey=signature;
-        equityCacheValue=null;
-        equityPendingKey='';
-        console.warn('[Beaver Poker] Equity calculation failed:',error);
-        render(true);
-      });
-    }
+    // Equity is deliberately on-demand; normal advice does not simulate ranges.
 
     let advice;
 
-    if(equityPendingKey===signature && state.turn.status==='YOUR TURN'){
-      advice = ['WAIT','Calculating hand equity. Hold off on acting until the estimate is ready.','Calculating'];
-    } else if (state.turn.status !== 'YOUR TURN') {
+    if (state.turn.status !== 'YOUR TURN') {
       const reason = state.turn.status === 'WAIT'
         ? 'Waiting for '+state.turn.waitingFor+'. No action is recommended while another player is thinking.'
         : 'It is not possible to confirm that it is your turn. Waiting for reliable turn information.';
@@ -2314,7 +2293,7 @@
 
     const equityDisplay = equity
       ? (equity.equity*100).toFixed(1)+'% ('+(equity.confidenceLow*100).toFixed(1)+'–'+(equity.confidenceHigh*100).toFixed(1)+'% sampling-only interval)'
-      : 'Unavailable';
+      : (equityPendingKey===signature ? 'Calculating…' : 'Not calculated');
     const texture = analyzeBoardTexture(board);
     const actionAmount = suggestedActionAmount(
       state,hand,draw,street,actions,advice,equity,texture
@@ -2383,7 +2362,11 @@
           <b style="color:${equity ? '#9ed2a8' : '#e7bd79'}">
             ${escapeHTML(equityDisplay)}
           </b>
-
+          <button type="button" id="razers-poker-calc-equity"
+            ${state.turn.status!=='YOUR TURN'||equity||equityPendingKey===signature?'disabled':''}
+            style="display:block;margin-top:5px;padding:4px 6px;font-size:10px;cursor:pointer">
+            ${equityPendingKey===signature?'Calculating…':equity?'Refresh estimate':'Calculate (optional)'}
+          </button>
         </div>
 
         <div style="background:#202831;padding:7px;border-radius:6px">
@@ -2541,6 +2524,23 @@
         mobileToggle.setAttribute('aria-expanded',String(next));
       });
     }
+
+    panel.querySelector('#razers-poker-calc-equity')
+      ?.addEventListener('click',() => {
+        if(state.turn.status!=='YOUR TURN'||equityPendingKey===signature||equityCacheKey===signature)return;
+        equityPendingKey=signature;
+        const button=panel.querySelector('#razers-poker-calc-equity');
+        if(button){button.disabled=true;button.textContent='Calculating…';}
+        const jobToken=++equityJobToken;
+        estimateEquity(state,()=>jobToken!==equityJobToken).then(result=>{
+          if(jobToken!==equityJobToken)return;
+          equityCacheKey=signature;equityCacheValue=result;equityPendingKey='';render(true);
+        }).catch(error=>{
+          if(jobToken!==equityJobToken)return;
+          equityCacheKey=signature;equityCacheValue=null;equityPendingKey='';
+          console.warn('[Beaver Poker] Equity calculation failed:',error);render(true);
+        });
+      });
 
     panel.querySelector('#razers-poker-details')
       ?.addEventListener('click',() => {
