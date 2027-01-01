@@ -15,8 +15,8 @@
 (() => {
   'use strict';
 
-  if (window.__RAZERS_POKER_ASSISTANT_100) return;
-  window.__RAZERS_POKER_ASSISTANT_100 = true;
+  if (window.__RAZERS_POKER_ASSISTANT_0100) return;
+  window.__RAZERS_POKER_ASSISTANT_0100 = true;
 
   const VERSION = '0.10.0';
   const SELF_ID = '4447419';
@@ -1723,8 +1723,8 @@
     if (panel) {
       // A previous userscript version may have left its panel in the DOM.
       // Bind the updater to that existing panel instead of returning it inert.
-      if (!panel.__razersPokerUpdateClickBound100) {
-        panel.__razersPokerUpdateClickBound100 = true;
+      if (!panel.__razersPokerUpdateClickBound0100) {
+        panel.__razersPokerUpdateClickBound0100 = true;
         panel.addEventListener('click',event => {
           const updateButton = event.target?.closest?.('#razers-poker-update');
           if (!updateButton || !panel.contains(updateButton)) return;
@@ -1767,7 +1767,7 @@
     // Keep the updater click handler on the panel itself. The poker
     // display is rebuilt frequently, so a listener attached to a button
     // inside panel.innerHTML can otherwise be discarded during a refresh.
-    panel.__razersPokerUpdateClickBound100 = true;
+    panel.__razersPokerUpdateClickBound0100 = true;
     panel.addEventListener('click',event => {
       const updateButton = event.target?.closest?.('#razers-poker-update');
       if (!updateButton || !panel.contains(updateButton)) return;
