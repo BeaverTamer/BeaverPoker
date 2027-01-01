@@ -119,7 +119,7 @@ test('opponent observations are stored once per history event', () => {
   const { engine } = loadEngine();
   const state = {
     gameId: 'test-game-1',
-    history: 'The river\\nAlice raised $500',
+    history: 'The river\nAlice raised $500',
     opponents: [{ id: '123', name: 'Alice', position: 'button' }]
   };
   engine.observeOpponentHistory(state);
